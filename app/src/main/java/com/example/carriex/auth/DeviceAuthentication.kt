@@ -1,5 +1,6 @@
 package com.example.carriex.auth
 
+import com.example.carriex.diagnostics.AppLog
 import com.example.carriex.transport.closeOffThread
 
 import okhttp3.HttpUrl
@@ -50,6 +51,7 @@ class DeviceAuthentication(
         if (!token.matches(Regex("[A-Za-z0-9_-]{43}"))) throw IOException("Invalid authentication token")
         val lifetime = verified.getLong("expires_in")
         if (lifetime !in 1..86400) throw IOException("Invalid authentication lifetime")
+        AppLog.event("AUTH","SESSION_READY","server" to AppLog.ref(base.toString()))
         cachedToken = token
         if (closed) { cachedToken = null; error("Authentication is closed") }
         refreshAt = System.nanoTime() + TimeUnit.SECONDS.toNanos((lifetime - minOf(60, lifetime / 10)).coerceAtLeast(1))
@@ -59,7 +61,10 @@ class DeviceAuthentication(
     @Synchronized
     override fun invalidate(token: String) {
         // An old failed socket must not clear a newer session obtained by HTTP.
-        if (cachedToken == token) { cachedToken = null; refreshAt = 0 }
+        if (cachedToken == token) {
+            AppLog.event("AUTH","SESSION_INVALIDATED","server" to AppLog.ref(base.toString()))
+            cachedToken = null; refreshAt = 0
+        }
     }
 
     override fun close() {
@@ -71,9 +76,15 @@ class DeviceAuthentication(
     private fun post(action: String, body: JSONObject): JSONObject {
         val url = base.newBuilder().addPathSegment("auth").addPathSegment(action).build()
         val request = Request.Builder().url(url).post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("Device authentication failed (HTTP ${response.code})")
-            return JSONObject(response.body?.string() ?: throw IOException("Empty authentication response"))
+        try {
+            client.newCall(request).execute().use { response ->
+                AppLog.event("AUTH",action.uppercase(java.util.Locale.ROOT),"server" to AppLog.ref(base.toString()),"status" to response.code,level=if(response.isSuccessful) "INFO" else "WARN")
+                if (!response.isSuccessful) throw IOException("Device authentication failed (HTTP ${response.code})")
+                return JSONObject(response.body?.string() ?: throw IOException("Empty authentication response"))
+            }
+        } catch(error: Exception) {
+            AppLog.failure("AUTH","EXCHANGE",error,"server" to AppLog.ref(base.toString()))
+            throw error
         }
     }
 

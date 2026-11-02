@@ -1,5 +1,6 @@
 package com.example.carriex.notifications
 
+import com.example.carriex.diagnostics.AppLog
 import android.Manifest
 import android.app.*
 import android.app.job.JobInfo
@@ -80,6 +81,7 @@ object NotificationPolling {
             scheduleWork(context)
             state(context).edit().remove("scheduler_error").apply()
         } catch(e: Exception) {
+            AppLog.failure("NOTIFICATION","SCHEDULE",e)
             state(context).edit().putString("scheduler_error",e.message?.take(160) ?: context.getString(R.string.ui_open_carriex_to_resume_checks)).apply()
             throw e
         }
@@ -89,6 +91,7 @@ object NotificationPolling {
         val scheduler=context.getSystemService(JobScheduler::class.java)
         val allowed=enabled(context) && permitted(context) && runCatching { servers(context).isNotEmpty() }.getOrDefault(false)
         val period=interval(context)
+        AppLog.event("NOTIFICATION","SCHEDULE","enabled" to allowed,"interval_ms" to period)
         if(!allowed) {
             scheduler.cancel(JOB_ID);context.stopService(Intent(context,FastCountService::class.java))
             NotificationManagerCompat.from(context).cancel(SERVICE_ID)
@@ -162,6 +165,7 @@ object CountPoller {
                 prefs.edit().putInt("cursor",(start+offset+1).mod(servers.size)).apply()
                 try {
                     val count=connection(context.applicationContext,server).transport.fetch()
+                    AppLog.event("NOTIFICATION","COUNT","server" to AppLog.ref(server.url),"pending" to count.count)
                     if(!NotificationPolling.enabled(context)) return@forEachIndexed
                     val previous=prefs.getLong("revision_$scope",-1)
                     val manager=NotificationManagerCompat.from(context)
@@ -185,6 +189,7 @@ object CountPoller {
                         .putLong("checked_$scope",System.currentTimeMillis()).putLong("next_$scope",0)
                         .putInt("failures_$scope",0).remove("error_$scope").commit()
                 } catch(e:Exception) {
+                    AppLog.failure("NOTIFICATION","POLL",e,"server" to AppLog.ref(server.url))
                     if(Thread.currentThread().isInterrupted || !NotificationPolling.enabled(context) ||
                         (!force && NotificationPolling.appVisible)) return@forEachIndexed
                     val failures=(prefs.getInt("failures_$scope",0)+1).coerceAtMost(10)

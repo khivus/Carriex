@@ -159,7 +159,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         changed()
     }
 
-    fun showError(detail: String) { error = detail; changed() }
+    fun showError(detail: String) { com.example.carriex.diagnostics.AppLog.problem("UI",detail); error = detail; changed() }
     fun viewSaved(server: PairedServer) {
         ++viewGeneration
         viewedServer = server; scope = server.fingerprint; selectedPeer = null; selectedGroup = null; serversVisible = false

@@ -1,5 +1,6 @@
 package com.example.carriex.updates
 
+import com.example.carriex.diagnostics.AppLog
 import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
@@ -47,6 +48,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
         prefs.edit().putLong("update_last_attempt", System.currentTimeMillis()).apply()
         val token = ++generation
         val allowPreviews = previews
+        AppLog.event("UPDATE","CHECK","manual" to manual,"preview" to allowPreviews)
         checking = true; error = null; onChanged?.invoke()
         worker.execute {
             val result = runCatching {
@@ -74,6 +76,8 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
             handler.post {
                 if(token != generation) return@post
                 checking = false; checked = true
+                result.exceptionOrNull()?.let { AppLog.failure("UPDATE","CHECK",it) }
+                AppLog.event("UPDATE","CHECK_RESULT","outcome" to if(result.isSuccess) "COMPLETE" else "ERROR","count" to if(result.getOrNull() == null) 0 else 1)
                 if(result.isSuccess) {
                     val next = result.getOrNull()
                     if(next != release) { downloaded?.delete(); downloaded = null }
@@ -100,6 +104,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun cancel() {
+        AppLog.event("UPDATE","CANCEL")
         ++generation; client.dispatcher.cancelAll()
         checking = false; downloading = false; error = null; progress = 0
         onChanged?.invoke()
@@ -113,6 +118,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
         val update = release ?: return
         if(downloading || checking) return
         val token = ++generation
+        AppLog.event("UPDATE","DOWNLOAD")
         downloading = true; error = null; progress = 0; onChanged?.invoke()
         worker.execute {
             val folder = File(getApplication<Application>().cacheDir, "updates").apply { mkdirs() }
@@ -151,6 +157,8 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
             if(result.isFailure) partial.delete()
             handler.post {
                 if(token != generation) { result.getOrNull()?.delete(); return@post }
+                result.exceptionOrNull()?.let { AppLog.failure("UPDATE","DOWNLOAD",it) }
+                AppLog.event("UPDATE","DOWNLOAD_RESULT","outcome" to if(result.isSuccess) "VERIFIED" else "ERROR")
                 downloading = false; downloaded = result.getOrNull(); error = result.exceptionOrNull()?.message; onChanged?.invoke()
             }
         }

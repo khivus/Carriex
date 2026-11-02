@@ -1,5 +1,6 @@
 package com.example.carriex.messaging
 
+import com.example.carriex.diagnostics.AppLog
 import com.example.carriex.auth.DeviceIdentity
 import com.example.carriex.crypto.groups.GroupState
 import com.example.carriex.crypto.groups.GroupAdmission
@@ -72,6 +73,7 @@ class GroupMessagingService(
     }
     var onChanged: ((List<GroupConversation>) -> Unit)? = null
     var onError: ((String) -> Unit)? = null
+    private fun reportError(detail: String) { AppLog.problem("GROUP",detail); onError?.invoke(detail) }
     private val worker = Executors.newSingleThreadExecutor()
     private val syncing = AtomicBoolean(false)
     @Volatile private var closed = false
@@ -84,7 +86,7 @@ class GroupMessagingService(
     private inner class PendingAction(val cancelled: () -> Unit, val action: () -> Unit) : Runnable {
         override fun run() {
             if(closed) cancelled()
-            else try { action() } catch(e: Exception) { if(!closed) onError?.invoke(e.message ?: "Group operation failed") }
+            else try { action() } catch(e: Exception) { if(!closed) reportError(e.message ?: "Group operation failed") }
         }
     }
     @Synchronized private fun enqueue(cancelled: () -> Unit = {}, action: () -> Unit) {
@@ -462,7 +464,7 @@ class GroupMessagingService(
                 }
                 acknowledgements.put(id)
             } catch(e: Exception) {
-                onError?.invoke("Rejected a message in ${group.name}: ${e.message}")
+                reportError("Rejected a message in ${group.name}: ${e.message}")
                 acknowledgements.put(id) // Never repeatedly process attacker-controlled invalid ciphertext.
             }
         }
@@ -500,6 +502,7 @@ class GroupMessagingService(
 
     private fun emit(problems: Map<String, String> = emptyMap()) {
         if(closed) return
+        problems.values.forEach { AppLog.problem("GROUP",it) }
         val groups = saved.keys("state/").map { key ->
             val group = state(key.removePrefix("state/"))!!
             if(saved.get("clear-on-leave/${group.id}") == "true" && (group.closed || device.userId !in group.members))

@@ -15,6 +15,7 @@ import com.example.carriex.notifications.CountPoller
 import androidx.navigation.fragment.NavHostFragment
 import com.example.carriex.ui.chat.ChatScreen
 import com.example.carriex.security.AppLockController
+import com.example.carriex.diagnostics.AppLog
 
 /**
  * Main entry point for the application.
@@ -33,6 +34,7 @@ class MainActivity : AppCompatActivity() {
         delegate.localNightMode = com.example.carriex.ui.chat.Appearance.nightMode(this)
         setTheme(com.example.carriex.ui.chat.Appearance.theme(this))
         super.onCreate(savedInstanceState)
+        AppLog.event("UI","CREATE","restored" to (savedInstanceState != null))
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
         val container = android.widget.FrameLayout(this)
@@ -88,6 +90,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        AppLog.event("APP","FOREGROUND")
         NotificationPolling.appVisible = true
         CountPoller.cancel()
         NotificationPolling.clearAlerts(this)
@@ -96,6 +99,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        AppLog.event("APP","BACKGROUND","reason" to if(isChangingConfigurations) "RECREATE" else "HIDDEN")
         appLock.stop(isChangingConfigurations)
         if (!isChangingConfigurations) {
             NotificationPolling.appVisible = false

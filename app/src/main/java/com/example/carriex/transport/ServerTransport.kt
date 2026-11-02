@@ -1,5 +1,7 @@
 ﻿package com.example.carriex.transport
 
+import com.example.carriex.diagnostics.AppLog
+import com.example.carriex.diagnostics.DiagnosticPrivacy
 import com.example.carriex.auth.DeviceAuthentication
 import com.example.carriex.auth.ServerAuthentication
 import com.example.carriex.model.Message
@@ -58,6 +60,7 @@ class ServerTransport(
     private val connections = mutableMapOf<String, Connection>()
 
     private fun status(value: ConnectionStatus) {
+        if(connectionStatus != value) AppLog.event("WS","STATE","server" to AppLog.ref(baseUrl),"state" to value.name)
         connectionStatus = value
         onConnectionStatusChanged?.invoke(value)
     }
@@ -82,6 +85,7 @@ class ServerTransport(
         val token = try { authentication.token() } catch (e: Exception) {
             synchronized(this) {
                 if (connections[userId] === connection && !closed) {
+                    AppLog.failure("AUTH","SOCKET_AUTHENTICATION",e,"server" to AppLog.ref(baseUrl))
                     connectionError = e.message ?: "Device authentication failed"
                     scheduleReconnect(userId, connection)
                 }
@@ -117,7 +121,7 @@ class ServerTransport(
                         } else if (payload.optString("type") == "groups") {
                             onGroupsChanged?.invoke()
                         }
-                    } catch (_: Exception) { /* Ignore malformed frames. */ }
+                    } catch (e: Exception) { AppLog.failure("WS","INVALID_FRAME",e,"server" to AppLog.ref(baseUrl)) }
                 }
                 private fun reconnect(webSocket: WebSocket) {
                     synchronized(this@ServerTransport) {
@@ -135,6 +139,7 @@ class ServerTransport(
                 }
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = reconnect(webSocket)
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    AppLog.failure("WS","FAILURE",t,"server" to AppLog.ref(baseUrl),"status" to response?.code)
                     if (response?.code == 401) authentication.invalidate(token)
                     reconnect(webSocket)
                 }
@@ -146,6 +151,7 @@ class ServerTransport(
     private fun scheduleReconnect(userId: String, connection: Connection) {
         status(ConnectionStatus.RECONNECTING)
         val delay = (retryDelayMillis * (1L shl connection.failures)).coerceAtMost(30000)
+        AppLog.event("WS","RETRY","server" to AppLog.ref(baseUrl),"retry_ms" to delay,"attempt" to connection.failures)
         connection.failures = (connection.failures + 1).coerceAtMost(5)
         connection.retry = retries.schedule({ openSocket(userId, connection) }, delay, TimeUnit.MILLISECONDS)
     }
@@ -184,8 +190,7 @@ class ServerTransport(
     fun testServerActive(): Boolean {
         connectionError = null
         return try {
-            client.newCall(Request.Builder().url(base.newBuilder().addPathSegment("health").build()).build())
-                .execute().use { response ->
+            execute(Request.Builder().url(base.newBuilder().addPathSegment("health").build()).build()).use { response ->
                     val health = JSONObject(response.body!!.string())
                     if (response.code != 200 || health.optString("status") != "alive") {
                         throw IOException("This address did not return a Carriex health response")
@@ -204,10 +209,25 @@ class ServerTransport(
         }
     }
 
+    private fun execute(request: Request): Response {
+        val started = System.nanoTime()
+        val endpoint = DiagnosticPrivacy.endpoint(request.url.pathSegments)
+        return try {
+            client.newCall(request).execute().also { response ->
+                AppLog.event("HTTP","RESPONSE","server" to AppLog.ref(baseUrl),"endpoint" to endpoint,
+                    "method" to request.method,"status" to response.code,"ms" to (System.nanoTime()-started)/1_000_000,
+                    level = if(response.code >= 400) "WARN" else "INFO")
+            }
+        } catch(e: Exception) {
+            AppLog.failure("HTTP","REQUEST",e,"server" to AppLog.ref(baseUrl),"endpoint" to endpoint,"method" to request.method)
+            throw e
+        }
+    }
+
     private fun authenticated(request: Request): Response {
         repeat(2) { attempt ->
             val token = authentication.token()
-            val response = client.newCall(request.newBuilder().header("Authorization", "Bearer $token").build()).execute()
+            val response = execute(request.newBuilder().header("Authorization", "Bearer $token").build())
             if (response.code != 401 || attempt == 1) return response
             response.close()
             authentication.invalidate(token)
@@ -307,7 +327,7 @@ class ServerTransport(
                 cursor=next
             }
             result
-        } catch (_: Exception) { emptyList() }
+        } catch (e: Exception) { AppLog.failure("HTTP","DECODE",e,"server" to AppLog.ref(baseUrl)); emptyList() }
     }
 
     fun setInboxPolicy(contacts:Set<String>,blocked:Set<String>) {
@@ -328,7 +348,7 @@ class ServerTransport(
             val request = Request.Builder().url(base.newBuilder().addPathSegment("messages")
                 .addPathSegment(userId).addPathSegment("ack").build()).post(body).build()
             authenticated(request).use { it.code == 200 }
-        } catch (_: Exception) { false }
+        } catch (e: Exception) { AppLog.failure("HTTP","DECODE",e,"server" to AppLog.ref(baseUrl)); false }
     }
 
     fun reportRead(userId: String, ids: List<String>): Boolean {
@@ -339,7 +359,7 @@ class ServerTransport(
             val request = Request.Builder().url(base.newBuilder().addPathSegment("messages")
                 .addPathSegment(userId).addPathSegment("read").build()).post(body).build()
             authenticated(request).use { it.code == 200 }
-        } catch (_: Exception) { false }
+        } catch (e: Exception) { AppLog.failure("HTTP","DECODE",e,"server" to AppLog.ref(baseUrl)); false }
     }
 
     fun statuses(userId: String): List<Pair<String, String>> {
@@ -352,7 +372,7 @@ class ServerTransport(
                 val rows = JSONObject(response.body!!.string()).getJSONArray("statuses")
                 (0 until rows.length()).map { rows.getJSONObject(it).let { row -> row.getString("id") to row.getString("state") } }
             }
-        } catch (_: Exception) { emptyList() }
+        } catch (e: Exception) { AppLog.failure("HTTP","DECODE",e,"server" to AppLog.ref(baseUrl)); emptyList() }
     }
 
     private fun encodeMessage(message: Message) = JSONObject().apply {

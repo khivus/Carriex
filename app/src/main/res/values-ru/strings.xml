@@ -677,4 +677,27 @@
     <string name="ui_update_retry_download">Повторить загрузку</string>
     <string name="ui_update_scan_limit">Не удалось завершить проверку: слишком много выпусков. Откройте GitHub.</string>
     <string name="ui_notification_settings_unavailable">Настройки Android недоступны. Откройте настройки приложения через настройки устройства.</string>
+    <string name="ui_logs_title">Журнал</string>
+    <string name="ui_logs_detail">По умолчанию включён. Два сменяемых файла до 2 МБ каждый. Без текста сообщений, ключей, токенов и адресов. Для сообщения об ошибке экспортируйте полный журнал.</string>
+    <string name="ui_logs_automatic">Записывать автоматически</string>
+    <string name="ui_logs_export">Экспорт журнала</string>
+    <string name="ui_logs_copy">Копировать сводку</string>
+    <string name="ui_logs_clear">Очистить журнал</string>
+    <string name="ui_logs_clear_confirm">Удалить сохранённую историю диагностики? Новые события продолжат записываться, если журнал включён.</string>
+    <string name="ui_logs_live">Текущие события</string>
+    <string name="ui_logs_history">История</string>
+    <string name="ui_logs_search">Поиск в журнале</string>
+    <string name="ui_logs_filter">Фильтр событий</string>
+    <string name="ui_logs_all">Все</string>
+    <string name="ui_logs_network">Сеть</string>
+    <string name="ui_logs_messaging">Сообщения</string>
+    <string name="ui_logs_errors">Ошибки</string>
+    <string name="ui_logs_empty">Подходящих событий нет.</string>
+    <string name="ui_logs_count">Показано %1$d из %2$d событий · новые сверху</string>
+    <string name="ui_logs_storage_error">Ошибка хранения журнала: %1$s</string>
+    <string name="ui_logs_cleared">Сохранённый журнал очищен.</string>
+    <string name="ui_logs_copied">Сводка диагностики скопирована.</string>
+    <string name="ui_logs_exported">Полный журнал экспортирован.</string>
+    <string name="ui_logs_export_canceled">Экспорт отменён.</string>
+    <string name="ui_logs_operation_failed">Не удалось прочитать или экспортировать журнал. Проверьте доступ к хранилищу и выберите другое место.</string>
 </resources>

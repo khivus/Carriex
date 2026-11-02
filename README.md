@@ -199,6 +199,14 @@ retrying after a notification request opens Android app settings instead of a si
 Returning updates the permission/channel and battery status. No completed setup is
 restarted just to show these prompts.
 
+## Diagnostic logs
+
+Automatic logging is enabled by default. **Settings > Logs** has live/saved
+history, search/error filters, **Copy summary**, **Clear logs** and **Export full
+log** through Android Save As, like IgnorantShuffle. Two private rotating files
+retain up to 2 MB each. Message contents, credentials and raw addresses are
+excluded. See [app diagnostics](LOGGING.md) for details and bug reports.
+
 ## App lock
 
 Use **Settings > App lock** to add an app password, enable fingerprint unlock, or use both. Choose locking on app launch or every return from the background. Connections keep running while the app is locked. See [app lock and recovery](APP_LOCK.md).

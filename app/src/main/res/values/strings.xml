@@ -677,4 +677,27 @@
     <string name="ui_update_retry_download">Retry download</string>
     <string name="ui_update_scan_limit">Too many releases to finish checking. Open releases on GitHub.</string>
     <string name="ui_notification_settings_unavailable">Android settings are unavailable. Open app settings from your device settings.</string>
+    <string name="ui_logs_title">Logs</string>
+    <string name="ui_logs_detail">Enabled by default. Two rotating files of up to 2 MB each. No message text, keys, tokens or raw addresses. Export the full log when reporting a bug.</string>
+    <string name="ui_logs_automatic">Log automatically</string>
+    <string name="ui_logs_export">Export full log</string>
+    <string name="ui_logs_copy">Copy summary</string>
+    <string name="ui_logs_clear">Clear logs</string>
+    <string name="ui_logs_clear_confirm">Delete saved diagnostic history? New events will continue if automatic logging is enabled.</string>
+    <string name="ui_logs_live">Live</string>
+    <string name="ui_logs_history">Saved history</string>
+    <string name="ui_logs_search">Search log</string>
+    <string name="ui_logs_filter">Filter events</string>
+    <string name="ui_logs_all">All</string>
+    <string name="ui_logs_network">Network</string>
+    <string name="ui_logs_messaging">Messaging</string>
+    <string name="ui_logs_errors">Errors</string>
+    <string name="ui_logs_empty">No matching events.</string>
+    <string name="ui_logs_count">Showing %1$d of %2$d matching events · newest first</string>
+    <string name="ui_logs_storage_error">Log storage error: %1$s</string>
+    <string name="ui_logs_cleared">Saved logs cleared.</string>
+    <string name="ui_logs_copied">Diagnostic summary copied.</string>
+    <string name="ui_logs_exported">Full log exported.</string>
+    <string name="ui_logs_export_canceled">Export canceled.</string>
+    <string name="ui_logs_operation_failed">Could not read or export the log. Check storage access and try another location.</string>
 </resources>

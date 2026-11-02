@@ -45,6 +45,10 @@ import com.example.carriex.notifications.MessageRequestNotifications
 import com.example.carriex.notifications.CountPoller
 import com.example.carriex.notifications.PollInterval
 import com.example.carriex.notifications.NotificationAccess
+import com.example.carriex.diagnostics.AppLog
+import com.example.carriex.diagnostics.AppDiagnostics
+import com.example.carriex.diagnostics.LogViewModel
+import com.example.carriex.diagnostics.LogsScreen
 import com.example.carriex.servers.PairedServer
 import com.example.carriex.localization.UiErrors
 import com.example.carriex.localization.AppLanguage
@@ -110,6 +114,20 @@ class ChatScreen : Fragment() {
     private var pairingDialog: androidx.appcompat.app.AlertDialog? = null
     private lateinit var model: ChatViewModel
     private lateinit var updates: com.example.carriex.updates.UpdateViewModel
+    private lateinit var logs: LogViewModel
+    private var logsScreen: LogsScreen? = null
+    private val exportLog = registerForActivityResult(object : ActivityResultContracts.CreateDocument("text/plain") {
+        override fun createIntent(context: Context, input: String): Intent = super.createIntent(context,input)
+            .setType("application/octet-stream") // Preserve the .log filename as in IgnorantShuffle.
+    }) { uri -> if(uri != null) logs.export(uri) else logs.canceled() }
+    private val refreshLogs = object : Runnable {
+        override fun run() {
+            if(view != null && isResumed && settingsVisible && settingsSection == "Logs") {
+                if(!logs.saved) logs.refresh(false)
+                root.postDelayed(this,1000)
+            }
+        }
+    }
     private var updateScreen: com.example.carriex.updates.UpdatesScreen? = null
     private val installPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if(Build.VERSION.SDK_INT < 26 || requireContext().packageManager.canRequestPackageInstalls()) installUpdate()
@@ -145,6 +163,7 @@ class ChatScreen : Fragment() {
     private var pageScroll: ScrollView? = null
     private val settingsWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        AppLog.event("NOTIFICATION","PERMISSION","granted" to granted)
         if(granted && ::model.isInitialized) model.notifyPendingMessageRequests()
         notificationAccessReturned()
     }
@@ -218,6 +237,7 @@ class ChatScreen : Fragment() {
         super.onCreate(savedInstanceState)
         model = ViewModelProvider(requireActivity())[ChatViewModel::class.java]
         updates = ViewModelProvider(requireActivity())[com.example.carriex.updates.UpdateViewModel::class.java]
+        logs = ViewModelProvider(requireActivity())[LogViewModel::class.java]
         expectedScannedPeer = savedInstanceState?.getString("verify_contact_id")
         inviteScanGroup = savedInstanceState?.getString("invite_scan_group")
         inviteScanServer = savedInstanceState?.getString("invite_scan_server")
@@ -293,6 +313,7 @@ class ChatScreen : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         model.onStateChanged = { if (this.view != null) render() }
         updates.onChanged = { if(this.view != null) render() }
+        logs.onChanged = { if(this.view != null) logsScreen?.render() }
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, object : OnBackPressedCallback(true) {
             private var fromLeftEdge = false
             override fun handleOnBackStarted(backEvent: BackEventCompat) { fromLeftEdge = backEvent.swipeEdge == BackEventCompat.EDGE_LEFT }
@@ -354,6 +375,7 @@ class ChatScreen : Fragment() {
         if(model.connected) requestMessageAlertPermission()
         if (settingsVisible) {
             if (!settingsBuilt) { root.removeAllViews(); settingsPage(); settingsBuilt = true }
+            if(settingsSection == "Logs") { root.removeCallbacks(refreshLogs); root.postDelayed(refreshLogs,1000) }
             refreshNotificationStatus()
             return
         }
@@ -808,6 +830,11 @@ class ChatScreen : Fragment() {
         if(view != null) render()
     }
 
+    fun showLogs() {
+        settingsVisible = true; settingsSection = "Logs"; settingsBuilt = false
+        if(view != null) render()
+    }
+
     fun showMessageRequests(server: PairedServer) {
         settingsVisible = false
         model.viewSaved(server)
@@ -962,11 +989,22 @@ class ChatScreen : Fragment() {
         "Notifications" -> getString(R.string.ui_notifications)
         "Appearance" -> getString(R.string.ui_appearance)
         "updates" -> getString(R.string.ui_updates)
+        "Logs" -> getString(R.string.ui_logs_title)
         else -> getString(R.string.language)
     }
 
     private fun settingsPage() {
+        logsScreen = null
         when(settingsSection) {
+            "Logs" -> {
+                logsScreen = LogsScreen(requireContext(),logs,
+                    export = { runCatching { exportLog.launch(AppDiagnostics.filename()) }.onFailure(logs::exportFailed) },
+                    clear = { MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.ui_logs_clear)
+                        .setMessage(R.string.ui_logs_clear_confirm).setNegativeButton(R.string.ui_cancel,null)
+                        .setPositiveButton(R.string.ui_logs_clear) { _, _ -> logs.clear() }.show() })
+                root.addView(logsScreen,LinearLayout.LayoutParams(-1,-1))
+                logs.refresh()
+            }
             "Chats" -> {
                 val content = settingsContent()
                 toggle(content, getString(R.string.ui_auto_accept_message_requests), getString(R.string.ui_start_chats_from_new_contacts_automatically_blocked_devices_stay_block),
@@ -1021,13 +1059,16 @@ class ChatScreen : Fragment() {
                 listOf("Chats" to getString(R.string.ui_message_requests_and_group_invitations), "Privacy" to getString(R.string.ui_chat_security_blocked_devices_and_read_status),
                     "AppLock" to getString(R.string.lock_settings_detail),
                     "Notifications" to getString(R.string.ui_request_alerts_and_background_checks), "Appearance" to getString(R.string.ui_appearance_description),
-                    "updates" to getString(R.string.ui_updates_detail)).forEach { (title, detail) ->
+                    "updates" to getString(R.string.ui_updates_detail), "Logs" to getString(R.string.ui_logs_detail)).forEach { (title, detail) ->
                     settingCard(content, sectionTitle(title), detail).apply {
                         contentDescription = getString(R.string.ui_open_setting, sectionTitle(title))
                         isClickable = true; isFocusable = true
                         (getChildAt(0) as TextView).setCompoundDrawablesRelativeWithIntrinsicBounds(null, null,
                             menuIcon(R.drawable.ic_chevron_right), null)
-                        setOnClickListener { if(title == "updates") updates.open() else { settingsSection = title; settingsBuilt = false; render() } }
+                        setOnClickListener {
+                            AppLog.event("UI","SETTINGS","state" to title)
+                            if(title == "updates") updates.open() else { settingsSection = title; settingsBuilt = false; render() }
+                        }
                     }
                 }
             }
@@ -1245,6 +1286,8 @@ class ChatScreen : Fragment() {
 
     private fun notificationAccessReturned() {
         notificationSetupInFlight = false
+        context?.let { AppLog.event("NOTIFICATION","SETTINGS_RETURN","granted" to NotificationAccess.allowed(it),
+            "battery_exempt" to it.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(it.packageName)) }
         if(view == null) return
         scheduleNotifications()
         settingsBuilt = false; setupBuiltStep = -1; render()
@@ -1274,6 +1317,7 @@ class ChatScreen : Fragment() {
             refreshNotificationStatus()
             root.post { offerSetupNotificationAccess() }
             root.post { if(view != null) reportVisibleMessages() }
+            if(settingsVisible && settingsSection == "Logs") { root.removeCallbacks(refreshLogs); root.post(refreshLogs) }
         }
     }
 
@@ -2059,6 +2103,7 @@ class ChatScreen : Fragment() {
     }
 
     override fun onDestroyView() {
+        root.removeCallbacks(refreshLogs); logs.onChanged = null; logsScreen = null
         startupSuggestionDialog?.dismiss(); startupSuggestionDialog = null
         pairingDialog?.dismiss()
         pairingDialog = null

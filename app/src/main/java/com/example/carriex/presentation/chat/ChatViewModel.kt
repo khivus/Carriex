@@ -723,6 +723,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private fun saveContacts(serverScope: String = scope) {
         val chats = chatsFor(serverScope)
         preferences.edit().putStringSet("contacts_$serverScope", chats.conversations.keys.filterNot { it in chats.removing }.toSet()).apply()
+        if(serverScope == activeServer?.fingerprint) service?.refreshPolicy()
     }
     private fun changed() { onStateChanged?.invoke() }
     override fun onCleared() { onStateChanged = null; disconnect(); worker.shutdown() }

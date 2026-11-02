@@ -16,7 +16,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Phone-owned history and outgoing queue. Message bodies are encrypted before SQLite sees them. */
-class ChatStore(context: Context, databaseName: String = "chat-v1.db") : SQLiteOpenHelper(context, databaseName, null, 10) {
+class ChatStore(context: Context, databaseName: String = "chat-v1.db") : SQLiteOpenHelper(context, databaseName, null, 11) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE messages (
             id TEXT NOT NULL, scope TEXT NOT NULL, peer TEXT NOT NULL,
@@ -31,10 +31,11 @@ class ChatStore(context: Context, databaseName: String = "chat-v1.db") : SQLiteO
         createQuarantine(db)
         createRemovedMessages(db)
         createReadStatus(db)
+        createAcknowledgements(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion !in 1..9 || newVersion !in 3..10 || oldVersion >= newVersion)
+        if (oldVersion !in 1..10 || newVersion !in 3..11 || oldVersion >= newVersion)
             throw IllegalStateException("Chat database migration from $oldVersion is required")
         if (oldVersion == 1) createExchangeTables(db)
         if (oldVersion < 3) {
@@ -79,6 +80,7 @@ class ChatStore(context: Context, databaseName: String = "chat-v1.db") : SQLiteO
         if (oldVersion < 8 && newVersion >= 8) createRemovedMessages(db)
         if (oldVersion < 9 && newVersion >= 9) createReadStatus(db)
         if (oldVersion < 10 && newVersion >= 10) db.execSQL("ALTER TABLE messages ADD COLUMN message_type INTEGER NOT NULL DEFAULT 1")
+        if (oldVersion < 11 && newVersion >= 11) createAcknowledgements(db)
         if (oldVersion < 7 && newVersion >= 7) {
             // A relay may already hold fixed-key wire data after a lost response.
             // Reseal under a new ID, preserving text and time, to avoid ID conflicts.
@@ -102,6 +104,25 @@ class ChatStore(context: Context, databaseName: String = "chat-v1.db") : SQLiteO
     }
     private fun createRemovedMessages(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE removed_message_ids (scope TEXT NOT NULL,id TEXT NOT NULL,PRIMARY KEY(scope,id))")
+    }
+
+    private fun createAcknowledgements(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE pending_ack (scope TEXT NOT NULL,id TEXT NOT NULL,quarantine INTEGER NOT NULL,PRIMARY KEY(scope,id))")
+    }
+
+    /** Persist in the same transaction as message history/request storage. */
+    fun queueAcknowledgement(scope: String, id: String, quarantine: Boolean) {
+        val values = ContentValues().apply { put("scope",scope); put("id",id); put("quarantine",if(quarantine) 1 else 0) }
+        writableDatabase.insertWithOnConflict("pending_ack",null,values,SQLiteDatabase.CONFLICT_REPLACE).also {
+            check(it != -1L) { "Unable to save delivery acknowledgement" }
+        }
+    }
+    fun pendingAcknowledgements(scope: String, quarantine: Boolean): List<String> = readableDatabase.rawQuery(
+        "SELECT id FROM pending_ack WHERE scope=? AND quarantine=? ORDER BY rowid LIMIT 500",
+        arrayOf(scope,if(quarantine) "1" else "0")).use { rows -> buildList { while(rows.moveToNext()) add(rows.getString(0)) } }
+    fun acknowledged(scope: String, ids: List<String>, quarantine: Boolean) = atomic {
+        ids.forEach { writableDatabase.delete("pending_ack", "scope=? AND id=? AND quarantine=?",
+            arrayOf(scope,it,if(quarantine) "1" else "0")) }
     }
 
     fun wasRemoved(scope: String, id: String): Boolean = readableDatabase.rawQuery(

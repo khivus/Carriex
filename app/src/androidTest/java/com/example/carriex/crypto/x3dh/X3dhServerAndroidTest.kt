@@ -17,6 +17,10 @@ import java.security.spec.ECGenParameterSpec
 import java.util.UUID
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 
 /** Actual Android JNI + encrypted SQLite + Kotlin HTTP/WSS against a live Flask relay. */
 @RunWith(AndroidJUnit4::class)
@@ -54,7 +58,13 @@ class X3dhServerAndroidTest {
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
             while (db.pending(scopeA).isNotEmpty() && System.nanoTime() < deadline) Thread.sleep(50)
             assertTrue("First message must be queued without waiting for Bob: $errors", db.pending(scopeA).isEmpty())
-            rx = ServerTransport(url, DeviceAuthentication(url, bob))
+            val rejectAcks = OkHttpClient.Builder().addInterceptor { chain ->
+                if(chain.request().url.encodedPath.endsWith("/ack")) Response.Builder()
+                    .request(chain.request()).protocol(Protocol.HTTP_1_1).code(503).message("Test connection failure")
+                    .body("{}".toResponseBody()).build()
+                else chain.proceed(chain.request())
+            }.build()
+            rx = ServerTransport(url, DeviceAuthentication(url, bob), client=rejectAcks)
             val queued = rx.getAllMessages(bob.userId).single()
             assertFalse(String(queued.content).contains("offline over Flask"))
             assertEquals("init", org.json.JSONObject(String(queued.content)).getString("mode"))
@@ -68,6 +78,13 @@ class X3dhServerAndroidTest {
             assertTrue("Unknown sender must not create sessions",db.x3dh(scopeB).keys("session/").isEmpty())
             assertTrue(arrivals.isEmpty())
             assertNotEquals("received",tx.statuses(alice.userId).first { it.first==first.id }.second)
+            assertTrue("Failed acknowledgements must survive disconnect", db.pendingAcknowledgements(scopeB,true).contains(first.id))
+            recipient.close(); rx.close()
+            rx = ServerTransport(url, DeviceAuthentication(url, bob))
+            recipient = MessagingService(bob.userId,bob,rx,db,scopeB,contacts={acceptedByBob})
+            recipient.onMessageDecrypted = { arrivals.offer(it); true }; recipient.onError = { errors.offer(it) }
+            recipient.start()
+            assertTrue("Reconnect must flush durable acknowledgement retries",db.pendingAcknowledgements(scopeB,true).isEmpty())
             acceptedByBob.add(alice.userId)
             recipient.refreshPolicy(); recipient.acceptRequests(alice.userId)
             val received = arrivals.poll(15, TimeUnit.SECONDS)

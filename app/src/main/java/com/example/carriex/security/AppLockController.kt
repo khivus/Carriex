@@ -391,6 +391,6 @@ internal fun passwordInput(activity: AppCompatActivity) = TextInputEditText(acti
     isSingleLine = true
     isSaveEnabled = false
     if (Build.VERSION.SDK_INT >= 26) importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-    if (Build.VERSION.SDK_INT >= 29) importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
+    if (Build.VERSION.SDK_INT >= 30) importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
     imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
 }

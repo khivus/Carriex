@@ -2,6 +2,12 @@
 
 **English** | [Русский](README.ru.md)
 
+Delivery recovery now saves failed acknowledgements across restarts and retries
+changed contact policies. Temporary server limits keep messages queued and honor
+retry delays. Update the relay and receiving phones together for the fix to the
+former 64-pending-message limit; unknown senders still need recipient acceptance.
+Saved history, server pairing and encryption sessions are preserved.
+
 Choose **Settings > Language** for **English**, **Русский**, or **System default**.
 See [localization review](LOCALIZATION.md) for a searchable side-by-side catalog,
 documentation comparison, paired emulator screenshots, and the acceptance checklist.

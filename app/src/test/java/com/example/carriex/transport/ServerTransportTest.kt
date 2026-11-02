@@ -9,9 +9,35 @@ import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import com.example.carriex.model.Message
 
 /** Real loopback WebSocket handshakes; no Android runtime or mocked callbacks. */
 class ServerTransportTest {
+    @Test fun temporarySendLimitKeepsTheMessageRetryableAndHonorsRetryAfter() {
+        ServerSocket(0).use { server ->
+            val reply = Thread {
+                server.accept().use { socket ->
+                    val reader = socket.getInputStream().bufferedReader()
+                    var length = 0
+                    while(true) {
+                        val line = reader.readLine() ?: break
+                        if(line.isEmpty()) break
+                        if(line.startsWith("Content-Length:",true)) length = line.substringAfter(':').trim().toInt()
+                    }
+                    repeat(length) { reader.read() }
+                    val body = "{\"error\":\"Message request is waiting for the recipient to accept or reconnect\"}"
+                    socket.getOutputStream().write(("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 30\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body").toByteArray())
+                }
+            }.apply { isDaemon = true; start() }
+            val transport = ServerTransport("http://127.0.0.1:${server.localPort}",auth())
+            try {
+                val result = transport.sendMessageResult(Message("alice","bob",byteArrayOf(1),Message.MessageType.DATA))
+                assertFalse(result.accepted); assertTrue(result.retryable)
+                assertEquals(30_000L,result.retryAfterMillis)
+                assertTrue(result.detail!!.contains("recipient"))
+            } finally { transport.close(); reply.join(3000) }
+        }
+    }
     private fun auth() = object : ServerAuthentication {
         override val userId = "alice"
         override fun token() = "test-token"

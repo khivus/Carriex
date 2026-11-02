@@ -34,6 +34,9 @@ class MessagingService(
     @Volatile private var closed = false
     @Volatile private var ready = false
     private var refreshAt = 0L
+    private var synchronizedPolicy: Pair<Set<String>, Set<String>>? = null
+    private val retryAt = mutableMapOf<String, Long>()
+    private var acknowledgeRetryAt = 0L
 
     @Synchronized fun close() {
         closed = true; outgoing.shutdownNow()
@@ -45,7 +48,8 @@ class MessagingService(
     /** Called on the connection worker before the socket is opened. */
     fun start() {
         refreshPrekeys()
-        if(protectUnknown) transport.setInboxPolicy(contacts(),blocked())
+        synchronizePolicy()
+        flushAcknowledgements()
         if (closed) return
         ready = true
         transport.onReceipt = { id, state -> enqueue {
@@ -70,6 +74,8 @@ class MessagingService(
         if (!ready || closed || !fetching.compareAndSet(false, true)) return
         enqueue {
             try {
+                synchronizePolicy()
+                flushAcknowledgements()
                 if (System.currentTimeMillis() >= refreshAt) refreshPrekeys()
                 transport.getAllMessages(userId).forEach(::receive)
                 transport.statuses(userId).forEach { (id, state) ->
@@ -130,11 +136,18 @@ class MessagingService(
             } catch(e: Exception) { if(!closed) onError?.invoke("Contact action is waiting: ${e.message}") }
         }
     }
-    fun refreshPolicy() { enqueue {
-        try { if(protectUnknown) transport.setInboxPolicy(contacts(),blocked()) }
-        catch(e:Exception) { onError?.invoke(e.message ?: "Unable to update inbox policy") }
-    } }
+    private fun synchronizePolicy() {
+        if(!protectUnknown) return
+        val policy = contacts().toSet() to blocked().toSet()
+        if(policy == synchronizedPolicy) return
+        try {
+            transport.setInboxPolicy(policy.first, policy.second)
+            synchronizedPolicy = policy
+        } catch(e: Exception) { onError?.invoke(e.message ?: "Unable to update inbox policy") }
+    }
+    fun refreshPolicy() { enqueue { synchronizePolicy() } }
     fun acceptRequests(peer:String) { enqueue {
+        synchronizePolicy()
         chatStore.requestMessages(scope,peer).forEach { message ->
             receive(message,true)
         }
@@ -154,9 +167,10 @@ class MessagingService(
             transport.reportRead(userId, ids)) chatStore.readStatusSent(scope, ids)
     }
     private fun retryPending() {
+        flushAcknowledgements()
         processContactActions()
         val actions = chatStore.contactActions(scope).map { it.id }.toSet()
-        chatStore.pending(scope).forEach { (plain, wire) ->
+        chatStore.pending(scope).filter { (plain, _) -> (retryAt[plain.id] ?: 0L) <= System.currentTimeMillis() }.take(8).forEach { (plain, wire) ->
             if (!closed && plain.id !in actions) {
                 if(wire!=null && !chatStore.atomic { protocol.wireUsable(wire) }) {
                     updateStatus(plain.id,Message.DeliveryStatus.EXPIRED)
@@ -175,35 +189,44 @@ class MessagingService(
         } catch (e: MessageSizeException) {
             updateStatus(plain.id, Message.DeliveryStatus.FAILED)
             onError?.invoke(e.message ?: "Message is too long")
-        } catch (e: Exception) { onError?.invoke("Could not send to ${plain.to}: ${e.message}") }
+        } catch (e: Exception) {
+            retryAt[plain.id] = System.currentTimeMillis() + 30_000
+            onError?.invoke("Could not send to ${plain.to}: ${e.message}")
+        }
     }
     private fun sendWire(message: Message) {
         val result = transport.sendMessageResult(message)
-        if (result.accepted) updateStatus(message.id, Message.DeliveryStatus.SENT)
+        if (result.accepted) { retryAt.remove(message.id); updateStatus(message.id, Message.DeliveryStatus.SENT) }
         else if (!closed) {
+            val firstFailure = message.id !in retryAt
+            if(result.retryable) retryAt[message.id] = System.currentTimeMillis() + result.retryAfterMillis
+            else retryAt.remove(message.id)
             if (!result.retryable) updateStatus(message.id, Message.DeliveryStatus.FAILED)
             val action = if (result.retryable) "Will retry while connected." else "Send failed; review the error before sending again."
-            onError?.invoke("Could not send to ${message.to}: ${result.detail ?: "Connection unavailable"}. $action")
+            if(firstFailure || !result.retryable) onError?.invoke("Could not send to ${message.to}: ${result.detail ?: "Connection unavailable"}. $action")
         }
     }
     private fun receive(message: Message, retryRequest:Boolean=false) {
-        if(chatStore.wasRemoved(scope,message.id)) { transport.acknowledge(userId,message.id,true); return }
-        if(message.from in blocked()) { transport.acknowledge(userId,message.id,true); return }
-        if(!retryRequest && chatStore.hasQuarantined(scope,message.id)) { transport.acknowledge(userId,message.id,true); return }
+        if(chatStore.wasRemoved(scope,message.id) || message.from in blocked() ||
+            (!retryRequest && chatStore.hasQuarantined(scope,message.id))) {
+            chatStore.atomic { chatStore.queueAcknowledgement(scope,message.id,true) }
+            flushAcknowledgements(); return
+        }
         if(protectUnknown && message.from !in contacts() && !autoAccept()) {
             val (saved, firstRequest) = chatStore.atomic {
                 val first = chatStore.requests(scope).none { it.peer == message.from }
                 val saved = chatStore.quarantine(scope,message,"Message request from an unknown contact")
+                chatStore.queueAcknowledgement(scope,message.id,true)
                 saved to (saved && first)
             }
             if (!saved) onError?.invoke("Message request storage is full. Extra requests were discarded.")
             if (firstRequest) onNewMessageRequest?.invoke()
-            transport.acknowledge(userId,message.id,true); onRequestsChanged?.invoke(); return
+            flushAcknowledgements(); onRequestsChanged?.invoke(); return
         }
         try {
             if (message.type != Message.MessageType.DATA) error("Legacy key exchange rejected; contact must update Carriex")
             val decoded = chatStore.atomic {
-                if (chatStore.hasIncoming(scope, message.id)) null
+                val incoming = if (chatStore.hasIncoming(scope, message.id)) null
                 else protocol.decrypt(message).also {
                     if(it.type == Message.MessageType.CHAT_EVENT) {
                         val action = ContactAction.parse(it.content)
@@ -211,15 +234,30 @@ class MessagingService(
                     }
                     check(chatStore.addIncoming(scope, it)); chatStore.removeRequest(scope,message.id)
                 }
+                chatStore.queueAcknowledgement(scope,message.id,false)
+                incoming
             }
             // UI notification comes AFTER commit. Redelivery only repeats the acknowledgement.
             if (decoded != null) onMessageDecrypted?.invoke(decoded)
-            if (!closed) transport.acknowledge(userId, message.id)
+            if (!closed) flushAcknowledgements()
         } catch (e: Exception) {
-            chatStore.atomic { chatStore.quarantine(scope,message,e.message ?: "Invalid encrypted message") }
-            transport.acknowledge(userId,message.id,true)
+            chatStore.atomic {
+                chatStore.quarantine(scope,message,e.message ?: "Invalid encrypted message")
+                chatStore.queueAcknowledgement(scope,message.id,true)
+            }
+            flushAcknowledgements()
             onRequestsChanged?.invoke()
             onError?.invoke("Unable to read a message from ${message.from}: ${e.message}. Review Message requests.")
+        }
+    }
+    private fun flushAcknowledgements() {
+        if(System.currentTimeMillis() < acknowledgeRetryAt) return
+        for(quarantine in listOf(true,false)) {
+            val ids = chatStore.pendingAcknowledgements(scope,quarantine)
+            if(ids.isNotEmpty()) {
+                if(transport.acknowledge(userId,ids,quarantine)) chatStore.acknowledged(scope,ids,quarantine)
+                else { acknowledgeRetryAt = System.currentTimeMillis() + 5000; return }
+            }
         }
     }
     private fun updateStatus(id: String, status: Message.DeliveryStatus) {

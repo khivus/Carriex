@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="security_request_waiting">Запрос ожидает принятия или подключения получателя</string>
+    <string name="security_sender_queue_full">Ваша очередь на сервере заполнена; для продолжения получатели должны забрать ожидающие сообщения</string>
+    <string name="security_send_rate">Превышена частота отправки; повторите немного позже</string>
+    <string name="security_recipient_unavailable">Получатель ещё не подключался к серверу или не принимает сообщения</string>
+    <string name="security_invitation_blocked">Получатель не принимает приглашения от этого устройства</string>
+    <string name="security_invitation_capacity">У получателя слишком много ожидающих приглашений в группы</string>
+    <string name="security_invitation_review">Дождитесь рассмотрения ваших приглашений получателем</string>
+    <string name="security_invitation_rate">Превышена частота приглашений в группы; повторите позже</string>
+    <string name="security_group_history">Хранилище истории ваших групп заполнено; обратитесь к владельцу сервера</string>
+    <string name="security_membership_history">Достигнут предел истории состава ваших групп</string>
+    <string name="security_sender_keys_full">Достигнут предел хранилища ваших ключей отправителя</string>
+    <string name="security_group_messages_full">Достигнут предел хранилища ваших групповых сообщений</string>
+    <string name="security_key_requests_blocked">Контакт не принимает запросы ключей от этого устройства</string>
+    <string name="security_prekey_reserve">Контакт должен пополнить одноразовые ключи перед новыми запросами</string>
+    <string name="security_prekey_pair_limit">Запросы ключей для этого контакта временно ограничены</string>
+    <string name="security_device_approval">Это устройство должно быть одобрено владельцем сервера</string>
+    <string name="security_device_revoked">Доступ устройства отозван</string>
+    <string name="security_enrollment_busy">Регистрация новых устройств занята; повторите позже</string>
+    <string name="security_socket_capacity">Достигнут предел подключений WebSocket; повторите позже</string>
+    <string name="security_save_ack">Не удалось сохранить подтверждение доставки</string>
+    <string name="security_request_rate">Слишком много запросов; повторите позже</string>
+</resources>

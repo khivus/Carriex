@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="security_request_waiting">Message request is waiting for the recipient to accept or reconnect</string>
+    <string name="security_sender_queue_full">Your server queue is full; pending messages must be collected before sending more</string>
+    <string name="security_send_rate">Message sending rate exceeded; retry shortly</string>
+    <string name="security_recipient_unavailable">Recipient has not connected to this server or is not accepting messages</string>
+    <string name="security_invitation_blocked">Recipient is not accepting invitations from this device</string>
+    <string name="security_invitation_capacity">Recipient has too many pending group invitations</string>
+    <string name="security_invitation_review">Wait for the recipient to review your group invitations</string>
+    <string name="security_invitation_rate">Group invitation rate exceeded; retry later</string>
+    <string name="security_group_history">Your group history capacity is full; contact the server owner</string>
+    <string name="security_membership_history">Your group membership history capacity reached its limit</string>
+    <string name="security_sender_keys_full">Your sender-key storage capacity reached its limit</string>
+    <string name="security_group_messages_full">Your group message storage capacity reached its limit</string>
+    <string name="security_key_requests_blocked">Contact is not accepting key requests from this device</string>
+    <string name="security_prekey_reserve">Contact must replenish one-time keys before accepting new requests</string>
+    <string name="security_prekey_pair_limit">Key requests for this contact are temporarily limited</string>
+    <string name="security_device_approval">This device needs approval from the server owner</string>
+    <string name="security_device_revoked">Device access has been revoked</string>
+    <string name="security_enrollment_busy">New-device enrollment is busy; retry later</string>
+    <string name="security_socket_capacity">WebSocket connection capacity reached; retry later</string>
+    <string name="security_save_ack">Unable to save delivery acknowledgement</string>
+    <string name="security_request_rate">Too many requests; retry later</string>
+</resources>

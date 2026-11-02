@@ -251,7 +251,8 @@ class ServerTransport(
         }
     }
 
-    data class SendResult(val accepted: Boolean, val retryable: Boolean = true, val detail: String? = null)
+    data class SendResult(val accepted: Boolean, val retryable: Boolean = true, val detail: String? = null,
+                          val retryAfterMillis: Long = 1000)
 
     fun sendMessage(message: Message): Boolean = sendMessageResult(message).accepted
 
@@ -269,7 +270,9 @@ class ServerTransport(
                         catch (_: Exception) { "HTTP ${response.code}" }
                     // Older relays returned 429 for an oversized packet too.
                     val permanentSize = detail.contains("exceeds 256 KiB", ignoreCase = true)
-                    SendResult(false, !permanentSize && (response.code == 401 || response.code == 429 || response.code >= 500), detail)
+                    val delay = response.header("Retry-After")?.toLongOrNull()?.coerceIn(1,3600)?.times(1000)
+                        ?: if(response.code == 429) 30_000L else 5000L
+                    SendResult(false, !permanentSize && (response.code == 401 || response.code == 429 || response.code >= 500), detail, delay)
                 }
             }
         } catch (e: MessageSizeException) { SendResult(false, false, e.message) }
@@ -286,7 +289,8 @@ class ServerTransport(
                     .addQueryParameter("after",cursor.toString()).build()).build()
                 val next = authenticated(request).use { response ->
                     if (response.code != 200) return result
-                    val messages = JSONObject(response.body!!.string()).getJSONArray("messages")
+                    val page = JSONObject(response.body!!.string())
+                    val messages = page.getJSONArray("messages")
                     var pageCursor = cursor
                     for (index in 0 until messages.length()) {
                         val payload = messages.getJSONObject(index)
@@ -297,7 +301,7 @@ class ServerTransport(
                                 result.add(Message(payload.getString("from"),userId,ByteArray(0),Message.MessageType.DATA,payload.getString("id")))
                         }
                     }
-                    if (messages.length()<500) 0 else pageCursor
+                    page.optLong("next_cursor", if(messages.length()<500) 0L else pageCursor)
                 }
                 if (next <= cursor) return result
                 cursor=next

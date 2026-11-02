@@ -37,6 +37,27 @@ class X3dhAndroidTest {
     private fun message(a: DeviceIdentity, b: DeviceIdentity, text: String) = Message(a.userId, b.userId,
         text.toByteArray(), Message.MessageType.DATA, sentAt = 1_700_000_000_123)
 
+    @Test fun acknowledgementOutboxSurvivesRestartAndMigratesVersion10() {
+        val name = "ack-test-${UUID.randomUUID()}.db"
+        val scope = UUID.randomUUID().toString()
+        val id = "a".repeat(32)
+        try {
+            ChatStore(context,name).use { db ->
+                db.writableDatabase.execSQL("DROP TABLE pending_ack")
+                db.writableDatabase.version = 10
+            }
+            ChatStore(context,name).use { db -> db.atomic { db.queueAcknowledgement(scope,id,true) } }
+            ChatStore(context,name).use { db ->
+                assertEquals(listOf(id),db.pendingAcknowledgements(scope,true))
+                db.atomic { db.queueAcknowledgement(scope,id,false) }
+                db.acknowledged(scope,listOf(id),true)
+                assertEquals(listOf(id),db.pendingAcknowledgements(scope,false))
+                db.acknowledged(scope,listOf(id),false)
+                assertTrue(db.pendingAcknowledgements(scope,false).isEmpty())
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
     @Test fun nativeXeddsaAndX3dhAgreeWithIndependentPythonVectors() {
         val testContext = InstrumentationRegistry.getInstrumentation().context
         val fixture = JSONObject(testContext.assets.open("x3dh-reference.json").bufferedReader().use { it.readText() })

@@ -539,7 +539,7 @@
     <string name="ui_finish_setup">"Завершить настройку"</string>
     <string name="ui_setup_appearance">"Выберите оформление"</string>
     <string name="ui_setup_notifications">"Оставайтесь на связи"</string>
-    <string name="ui_setup_notifications_detail">"Фоновые проверки включены для всех сохранённых серверов. Android может задерживать проверки для экономии заряда."</string>
+    <string name="ui_setup_notifications_detail">"Android предложит разрешить уведомления и работу в фоне без ограничений батареи. Можно отказаться и вернуться к кнопкам ниже позже. Android всё равно может задерживать проверки для экономии заряда."</string>
     <string name="ui_battery_enabled">"Оптимизация батареи: включена"</string>
     <string name="ui_battery_disabled">"Оптимизация батареи: выключена"</string>
     <string name="ui_battery_detail">"Разрешите работу без ограничений для более надёжных проверок."</string>
@@ -676,4 +676,5 @@
     <string name="ui_update_asset">%1$s · %2$.1f МБ</string>
     <string name="ui_update_retry_download">Повторить загрузку</string>
     <string name="ui_update_scan_limit">Не удалось завершить проверку: слишком много выпусков. Откройте GitHub.</string>
+    <string name="ui_notification_settings_unavailable">Настройки Android недоступны. Откройте настройки приложения через настройки устройства.</string>
 </resources>

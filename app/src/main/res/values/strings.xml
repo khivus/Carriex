@@ -539,7 +539,7 @@
     <string name="ui_finish_setup">"Finish setup"</string>
     <string name="ui_setup_appearance">"Choose your appearance"</string>
     <string name="ui_setup_notifications">"Stay notified"</string>
-    <string name="ui_setup_notifications_detail">"Background checks are on for all saved servers. Android may delay checks to save battery."</string>
+    <string name="ui_setup_notifications_detail">"Android will ask you to allow notifications and background battery use. You can decline and use the buttons below later. Android may still delay checks to save battery."</string>
     <string name="ui_battery_enabled">"Battery optimization: enabled"</string>
     <string name="ui_battery_disabled">"Battery optimization: disabled"</string>
     <string name="ui_battery_detail">"Allow unrestricted battery use for more reliable checks."</string>
@@ -676,4 +676,5 @@
     <string name="ui_update_asset">%1$s · %2$.1f MB</string>
     <string name="ui_update_retry_download">Retry download</string>
     <string name="ui_update_scan_limit">Too many releases to finish checking. Open releases on GitHub.</string>
+    <string name="ui_notification_settings_unavailable">Android settings are unavailable. Open app settings from your device settings.</string>
 </resources>

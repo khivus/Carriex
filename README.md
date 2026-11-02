@@ -182,7 +182,7 @@ backgrounding.
 
 ## App updates and server compatibility
 
-On launch, Carriex checks the public GitHub release and shows its changes with Download/Install, Dismiss and Skip this version. See [release preparation and compatibility](UPDATES.md). Private-repository checks are silent until a public release is available. Server versions and full/limited/incompatible status appear after checking the server.
+Carriex can check public GitHub releases daily on launch. **Settings > App updates** opens the full-screen updater, adapted from IgnorantShuffle, with native Markdown notes, pinned Download/Install controls, progress, cancellation and version skipping. Automatic checks and preview releases have separate switches. See [release preparation and compatibility](UPDATES.md). Private-repository checks are silent until a public release is available. Server versions and full/limited/incompatible status appear after checking the server.
 
 ## Chat and group history actions
 
@@ -191,6 +191,13 @@ Group members have a dedicated page with visible rename controls, inline name ed
 Direct-chat lifecycle notices are encrypted and authenticated inside the existing version-3 ratchet envelope. History deletion, blocking, forgetting keys and restarting the secure session appear as separate system entries. Both contacts need app 1.10/code 11 to display these typed notices; basic messages retain their prior format. Key removal forgets this contact's pinned encryption identity, sessions, chain keys and skipped keys, and clears verification. Device identity, other contacts and deletion deduplication IDs remain. A future contact can establish new keys; the peer is prompted by the notice and retires its old sending session automatically. Server acceptance of a notice does not prove that its recipient has viewed it. An offline or blocked recipient may receive it later or reject it.
 
 This update asks existing users to complete setup once too; saved servers, messages and preferences are retained. Interrupted setup resumes its current step. Completing it prevents it from reopening on subsequent launches or future builds using the same setup revision. The first successful connection offers startup autoconnect once. The server chat-list menu also has **Connect on app startup** and **Server details** beside Connect/Disconnect. Notification server switches and manual-check status use the same cards as other settings.
+
+On the notification setup page, Carriex offers Android notification access and
+background battery access once. Declining does not prevent finishing setup.
+**Settings > Notifications** retains both recovery buttons after a skip or denial;
+retrying after a notification request opens Android app settings instead of a silent retry.
+Returning updates the permission/channel and battery status. No completed setup is
+restarted just to show these prompts.
 
 ## App lock
 

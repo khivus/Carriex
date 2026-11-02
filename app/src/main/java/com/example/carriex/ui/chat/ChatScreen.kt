@@ -44,6 +44,7 @@ import com.example.carriex.notifications.NotificationPolling
 import com.example.carriex.notifications.MessageRequestNotifications
 import com.example.carriex.notifications.CountPoller
 import com.example.carriex.notifications.PollInterval
+import com.example.carriex.notifications.NotificationAccess
 import com.example.carriex.servers.PairedServer
 import com.example.carriex.localization.UiErrors
 import com.example.carriex.localization.AppLanguage
@@ -124,6 +125,10 @@ class ChatScreen : Fragment() {
     private var setupBuiltStep = -1
     private var batteryStatus: TextView? = null
     private var permissionStatus: TextView? = null
+    private var notificationSetupInFlight = false
+    private val atNotificationSetup get() = needsSetup && setupPreferences.getInt("setup_step", 0) == 2
+    private val notificationSettingsResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { notificationAccessReturned() }
+    private val batteryPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { notificationAccessReturned() }
     private var privacyServer: String? = null
     private val setupPreferences get() = NotificationPolling.preferences(requireContext())
     private val needsSetup get() = !SetupProgress.completed(setupPreferences)
@@ -140,12 +145,8 @@ class ChatScreen : Fragment() {
     private var pageScroll: ScrollView? = null
     private val settingsWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        scheduleNotifications()
-        settingsBuilt = false; setupBuiltStep = -1; render()
-    }
-    private val requestAlertPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if(granted) model.notifyPendingMessageRequests()
-        refreshNotificationStatus()
+        if(granted && ::model.isInitialized) model.notifyPendingMessageRequests()
+        notificationAccessReturned()
     }
     private var composer: EditText? = null
     private var renderedPeer: String? = null
@@ -225,6 +226,7 @@ class ChatScreen : Fragment() {
         privacyServer = savedInstanceState?.getString("privacy_server")
         requestsVisible = savedInstanceState?.getBoolean("requests_page") ?: false
         membersVisible = savedInstanceState?.getBoolean("members_page") ?: false
+        notificationSetupInFlight = savedInstanceState?.getBoolean("notification_setup_in_flight") ?: false
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -237,6 +239,7 @@ class ChatScreen : Fragment() {
         outState.putString("privacy_server", privacyServer)
         outState.putBoolean("requests_page", requestsVisible)
         outState.putBoolean("members_page", membersVisible)
+        outState.putBoolean("notification_setup_in_flight", notificationSetupInFlight)
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
@@ -328,6 +331,7 @@ class ChatScreen : Fragment() {
             val step = setupPreferences.getInt("setup_step", 0).coerceIn(0, 2)
             if(setupBuiltStep != step) { setupBuiltStep = step; root.removeAllViews(); setupPage(step) }
             refreshNotificationStatus()
+            if(step == 2) root.post { offerSetupNotificationAccess() }
             return
         }
         if(settingsVisible && settingsSection == "updates" && !updates.visible) {
@@ -817,8 +821,7 @@ class ChatScreen : Fragment() {
         val prefs = NotificationPolling.preferences(requireContext())
         if(androidx.core.content.ContextCompat.checkSelfPermission(requireContext(), android.Manifest.permission.POST_NOTIFICATIONS) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED && (explicit || !prefs.getBoolean("request_alert_permission_asked", false))) {
-            prefs.edit().putBoolean("request_alert_permission_asked", true).apply()
-            requestAlertPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            requestNotificationAccess()
         }
     }
 
@@ -1133,9 +1136,8 @@ class ChatScreen : Fragment() {
         val prefs = NotificationPolling.preferences(context)
         toggle(content, getString(R.string.ui_background_checks),
             getString(R.string.ui_get_a_notification_when_a_saved_server_has_pending_messages_checks_fet), "notifications_enabled", true) { enabled ->
-            if(enabled && Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context,
-                android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-                notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            if(enabled && !NotificationAccess.allowed(context))
+                requestNotificationAccess()
             else { scheduleNotifications(); refreshNotificationStatus() }
         }
         val intervalCard = settingCard(content, getString(R.string.ui_check_interval),
@@ -1172,17 +1174,13 @@ class ChatScreen : Fragment() {
     }
 
     private fun androidNotificationSettings(content: LinearLayout) {
+        NotificationPolling.channels(requireContext())
         val battery = settingCard(content, getString(R.string.ui_battery_optimization), getString(R.string.ui_battery_detail))
         batteryStatus = label("", 14f).also(battery::addView)
         battery.addView(button(getString(R.string.ui_battery_settings)) { offerBatteryExemption(manual = true) })
         val permission = settingCard(content, getString(R.string.ui_notifications), getString(R.string.ui_notification_detail))
         permissionStatus = label("", 14f).also(permission::addView)
-        permission.addView(button(getString(R.string.ui_notification_permission_channels)) {
-            if(Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(requireContext(),
-                    android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            } else startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, requireContext().packageName))
-        })
+        permission.addView(button(getString(R.string.ui_notification_permission_channels)) { requestNotificationAccess() })
     }
 
     private fun refreshNotificationStatus() {
@@ -1194,8 +1192,8 @@ class ChatScreen : Fragment() {
             setTextColor(if(optimized) color(androidx.appcompat.R.attr.colorError) else 0xff2e7d32.toInt())
         }
         permissionStatus?.apply {
-            text = getString(if(NotificationPolling.permitted(context)) R.string.ui_notification_enabled else R.string.ui_notification_disabled)
-            setTextColor(if(NotificationPolling.permitted(context)) 0xff2e7d32.toInt() else color(androidx.appcompat.R.attr.colorError))
+            text = getString(if(NotificationAccess.allowed(context)) R.string.ui_notification_enabled else R.string.ui_notification_disabled)
+            setTextColor(if(NotificationAccess.allowed(context)) 0xff2e7d32.toInt() else color(androidx.appcompat.R.attr.colorError))
         }
         settingsStatus?.text = buildString {
             val servers = NotificationPolling.servers(context)
@@ -1220,15 +1218,53 @@ class ChatScreen : Fragment() {
         val exempt = context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
         if(!manual && (exempt || prefs.getBoolean("battery_prompt_shown", false))) return
         prefs.edit().putBoolean("battery_prompt_shown", true).apply()
-        MaterialAlertDialogBuilder(context).setTitle(getString(R.string.ui_background_notification_checks))
-            .setMessage(if(exempt) getString(R.string.ui_carriex_already_has_a_battery_optimization_exemption_android_and_devic)
-                else getString(R.string.ui_allow_carriex_to_run_without_battery_optimization_for_more_reliable_ba))
-            .setNegativeButton(getString(R.string.ui_keep_current_setting), null)
-            .setPositiveButton(if(exempt) getString(R.string.ui_battery_settings) else getString(R.string.ui_choose_in_android)) { _, _ ->
-                val intent = if(exempt) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                    else Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
-                runCatching { startActivity(intent) }.onFailure { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
-            }.show()
+        if(atNotificationSetup) prefs.edit().putBoolean("notification_setup_battery_offered", true).commit()
+        notificationSetupInFlight = true
+        val intent = if(exempt) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            else Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
+        runCatching { batteryPermission.launch(intent) }.recoverCatching {
+            batteryPermission.launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }.onFailure { notificationSetupInFlight = false; model.showError(getString(R.string.ui_notification_settings_unavailable)) }
+    }
+
+    private fun requestNotificationAccess() {
+        if(atNotificationSetup) setupPreferences.edit().putBoolean("notification_setup_permission_offered", true).commit()
+        notificationSetupInFlight = true
+        val previouslyAsked = setupPreferences.getBoolean("notification_permission_requested", false) ||
+            setupPreferences.getBoolean("request_alert_permission_asked", false)
+        setupPreferences.edit().putBoolean("request_alert_permission_asked", true).apply()
+        if(Build.VERSION.SDK_INT >= 33 && !NotificationAccess.runtimeGranted(requireContext()) && !previouslyAsked) {
+            setupPreferences.edit().putBoolean("notification_permission_requested", true).commit()
+            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            runCatching { notificationSettingsResult.launch(NotificationAccess.settingsIntent(requireContext())) }.recoverCatching {
+                notificationSettingsResult.launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${requireContext().packageName}")))
+            }.onFailure { notificationSetupInFlight = false; model.showError(getString(R.string.ui_notification_settings_unavailable)) }
+        }
+    }
+
+    private fun notificationAccessReturned() {
+        notificationSetupInFlight = false
+        if(view == null) return
+        scheduleNotifications()
+        settingsBuilt = false; setupBuiltStep = -1; render()
+    }
+
+    /** Persist each offer before leaving the app; denial/recreation must not cause a prompt loop. */
+    private fun offerSetupNotificationAccess() {
+        if(!isAdded || view == null || !isResumed || !atNotificationSetup || notificationSetupInFlight) return
+        val context = requireContext()
+        val wanted = NotificationPolling.enabled(context) || MessageRequestNotifications.enabled(context) || MessageRequestNotifications.invitationsEnabled(context)
+        if(!wanted) return
+        if(!setupPreferences.getBoolean("notification_setup_permission_offered", false)) {
+            setupPreferences.edit().putBoolean("notification_setup_permission_offered", true).commit()
+            if(!NotificationAccess.allowed(context)) { requestNotificationAccess(); return }
+        }
+        if(!setupPreferences.getBoolean("notification_setup_battery_offered", false)) {
+            setupPreferences.edit().putBoolean("notification_setup_battery_offered", true).commit()
+            if(!context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName))
+                offerBatteryExemption(manual = true)
+        }
     }
 
     override fun onResume() {
@@ -1236,6 +1272,7 @@ class ChatScreen : Fragment() {
         if(::root.isInitialized) {
             if(!needsSetup && !updates.visible) showStartupSuggestion()
             refreshNotificationStatus()
+            root.post { offerSetupNotificationAccess() }
             root.post { if(view != null) reportVisibleMessages() }
         }
     }

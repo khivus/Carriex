@@ -79,7 +79,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
                     if(next != release) { downloaded?.delete(); downloaded = null }
                     release = next
                     if(next != null && (manual || prefs.getString("skipped_update", null) != next.tag)) visible = true
-                } else if(manual) error = result.exceptionOrNull()?.message
+                } else error = result.exceptionOrNull()?.message
                 onChanged?.invoke()
             }
         }

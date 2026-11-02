@@ -40,7 +40,9 @@ class UpdatesScreenAndroidTest {
                 scenario.onActivity { activity ->
                     screen = UpdatesScreen(activity, {}, { actions++ }, { skipped = it }, {}, { _, _ -> }, {})
                     screen.render(UpdateScreenState(release = release))
-                    activity.setContentView(screen)
+                    // Retain MainActivity's system-bar/keyboard inset container.
+                    val host = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup
+                    host.removeAllViews(); host.addView(screen, ViewGroup.LayoutParams(-1, -1))
                     val texts = descendants(screen).filterIsInstance<TextView>()
                     assertTrue(texts.any { it.text.toString() == "Changes" })
                     assertTrue(texts.any { (it.text as? Spanned)?.getSpans(0, it.text.length, StyleSpan::class.java)?.isNotEmpty() == true })

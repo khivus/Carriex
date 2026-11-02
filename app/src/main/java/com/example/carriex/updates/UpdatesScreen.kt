@@ -33,6 +33,14 @@ class UpdatesScreen(context: Context, check: () -> Unit, action: () -> Unit,
         text = context.getString(title); isAllCaps = false; setOnClickListener { action() }
         layoutParams = LayoutParams(-1, -2)
     }
+    private fun textButton(title: Int, action: () -> Unit) = button(title, action).apply {
+        backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
+        setTextColor(color(androidx.appcompat.R.attr.colorPrimary))
+    }
+    private fun outlinedButton(title: Int, action: () -> Unit) = textButton(title, action).apply {
+        strokeWidth = dp(1)
+        strokeColor = android.content.res.ColorStateList.valueOf(color(com.google.android.material.R.attr.colorOutline))
+    }
     private val title = label(28f).apply { setTypeface(typeface, Typeface.BOLD) }
     private val version = label(21f)
     private val progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
@@ -41,10 +49,10 @@ class UpdatesScreen(context: Context, check: () -> Unit, action: () -> Unit,
     private val notes = LinearLayout(context).apply { orientation = VERTICAL }
     private val automatic = MaterialSwitch(context).apply { text = context.getString(R.string.ui_update_automatic) }
     private val previews = MaterialSwitch(context).apply { text = context.getString(R.string.ui_update_previews) }
-    private val checkButton = button(R.string.ui_check_updates, check)
+    private val checkButton = outlinedButton(R.string.ui_check_updates, check)
     private val skip = MaterialCheckBox(context).apply { text = context.getString(R.string.ui_skip_version) }
     private val primary = button(R.string.ui_download_update, action)
-    private val cancelButton = button(R.string.ui_cancel, cancel)
+    private val cancelButton = outlinedButton(R.string.ui_cancel, cancel)
     val skipVersion get() = skip.isChecked
     private var renderedRelease: ReleaseInfo? = null
     private var rendering = false
@@ -54,7 +62,7 @@ class UpdatesScreen(context: Context, check: () -> Unit, action: () -> Unit,
         addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(label(22f).apply { text = context.getString(R.string.ui_updates) }, LayoutParams(0, -2, 1f))
-            addView(button(R.string.ui_close) { close(false) }, LayoutParams(-2, -2))
+            addView(textButton(R.string.ui_close) { close(false) }, LayoutParams(-2, -2))
         })
         addView(ScrollView(context).apply {
             isFillViewport = true
@@ -65,7 +73,7 @@ class UpdatesScreen(context: Context, check: () -> Unit, action: () -> Unit,
                 addView(label(13f, true).apply { text = context.getString(R.string.ui_update_installed, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE) })
                 addView(progressBar, LayoutParams(-1, dp(8))); addView(progressLabel); addView(errorLabel)
                 addView(notes)
-                addView(button(R.string.ui_open_releases, browser))
+                addView(textButton(R.string.ui_open_releases, browser))
                 addView(automatic)
                 addView(label(13f, true).apply { text = context.getString(R.string.ui_update_automatic_detail) })
                 addView(previews)
@@ -76,7 +84,7 @@ class UpdatesScreen(context: Context, check: () -> Unit, action: () -> Unit,
         addView(LinearLayout(context).apply {
             orientation = VERTICAL; setPadding(dp(14), dp(6), dp(14), dp(4))
             addView(skip); addView(primary); addView(cancelButton)
-            addView(button(R.string.ui_update_not_now) { close(skipVersion) })
+            addView(textButton(R.string.ui_update_not_now) { close(skipVersion) })
         })
         automatic.setOnCheckedChangeListener { _, value -> if(!rendering) preferences(value, previews.isChecked) }
         previews.setOnCheckedChangeListener { _, value -> if(!rendering) preferences(automatic.isChecked, value) }

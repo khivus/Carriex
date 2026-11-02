@@ -36,7 +36,8 @@ class MessagingService(
     private var refreshAt = 0L
     private var synchronizedPolicy: Pair<Set<String>, Set<String>>? = null
     private val retryAt = mutableMapOf<String, Long>()
-    private var acknowledgeRetryAt = 0L
+    private var acknowledgeRetryAt = Long.MIN_VALUE
+    private fun retryTimeMillis() = System.nanoTime() / 1_000_000L
 
     @Synchronized fun close() {
         closed = true; outgoing.shutdownNow()
@@ -170,7 +171,7 @@ class MessagingService(
         flushAcknowledgements()
         processContactActions()
         val actions = chatStore.contactActions(scope).map { it.id }.toSet()
-        chatStore.pending(scope).filter { (plain, _) -> (retryAt[plain.id] ?: 0L) <= System.currentTimeMillis() }.take(8).forEach { (plain, wire) ->
+        chatStore.pending(scope).filter { (plain, _) -> (retryAt[plain.id] ?: Long.MIN_VALUE) <= retryTimeMillis() }.take(8).forEach { (plain, wire) ->
             if (!closed && plain.id !in actions) {
                 if(wire!=null && !chatStore.atomic { protocol.wireUsable(wire) }) {
                     updateStatus(plain.id,Message.DeliveryStatus.EXPIRED)
@@ -190,7 +191,7 @@ class MessagingService(
             updateStatus(plain.id, Message.DeliveryStatus.FAILED)
             onError?.invoke(e.message ?: "Message is too long")
         } catch (e: Exception) {
-            retryAt[plain.id] = System.currentTimeMillis() + 30_000
+            retryAt[plain.id] = retryTimeMillis() + 30_000
             onError?.invoke("Could not send to ${plain.to}: ${e.message}")
         }
     }
@@ -199,7 +200,7 @@ class MessagingService(
         if (result.accepted) { retryAt.remove(message.id); updateStatus(message.id, Message.DeliveryStatus.SENT) }
         else if (!closed) {
             val firstFailure = message.id !in retryAt
-            if(result.retryable) retryAt[message.id] = System.currentTimeMillis() + result.retryAfterMillis
+            if(result.retryable) retryAt[message.id] = retryTimeMillis() + result.retryAfterMillis
             else retryAt.remove(message.id)
             if (!result.retryable) updateStatus(message.id, Message.DeliveryStatus.FAILED)
             val action = if (result.retryable) "Will retry while connected." else "Send failed; review the error before sending again."
@@ -251,12 +252,12 @@ class MessagingService(
         }
     }
     private fun flushAcknowledgements() {
-        if(System.currentTimeMillis() < acknowledgeRetryAt) return
+        if(retryTimeMillis() < acknowledgeRetryAt) return
         for(quarantine in listOf(true,false)) {
             val ids = chatStore.pendingAcknowledgements(scope,quarantine)
             if(ids.isNotEmpty()) {
                 if(transport.acknowledge(userId,ids,quarantine)) chatStore.acknowledged(scope,ids,quarantine)
-                else { acknowledgeRetryAt = System.currentTimeMillis() + 5000; return }
+                else { acknowledgeRetryAt = retryTimeMillis() + 5000; return }
             }
         }
     }

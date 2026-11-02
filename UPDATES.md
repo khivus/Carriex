@@ -1,7 +1,7 @@
 # Public app releases
 
-The app checks `https://api.github.com/repos/khivus/Carriex/releases/latest`
-once per launch, without an account token. A private repository or a repository
+The app checks `https://api.github.com/repos/khivus/Carriex/releases`
+at most once a day on launch when automatic checks are enabled, without an account token. A private repository or a repository
 without a release returns 404 and leaves normal startup alone. Publishing the
 repository and a release enables the existing checker; no embedded secret is needed.
 The build property `-PcarriexUpdateRepository=owner/repository` changes this source.
@@ -15,10 +15,18 @@ the release artifact; `assembleRelease` alone does not configure release signing
 Do not publish a debug APK. A single `Carriex-v1.11-universal.apk` is recommended;
 ABI-specific assets may instead use Android ABI names in their filenames.
 
-The update screen displays release notes, Download/Install, Dismiss, and a
-checkbox to skip exactly that tag. Manual checking in Settings can revisit a
-skipped release. Drafts, prereleases, older tags and releases without a matching
-APK are ignored. Downloads are bounded to the advertised size and 300 MB,
+Settings > App updates opens the full-screen updater even when no release is
+available. Adapted from IgnorantShuffle, it keeps actions pinned below scrolling
+notes, with progress, cancellation, retry, Download/Install and Not now. Notes
+render native Markdown headings, emphasis, links, lists, quotes, code, dividers
+and horizontally scrolling tables. HTML and unsafe links stay inert; large notes
+are bounded with a link to the full release. Automatic checks and optional preview
+releases have their own switches. Stable releases remain the default.
+
+Skip this version suppresses automatic prompts for exactly that tag; manual
+checking can revisit it. Drafts, older tags, previews unless opted in, and releases
+without a matching APK are ignored. Checks scan up to 1,000 release entries.
+Downloads are bounded to the advertised size and 300 MB,
 checked against GitHub's SHA-256 asset digest when present, and inspected for
 package ID, increasing version code, minimum Android version and signing key.
 Android requests install-source permission and shows its own installer; Carriex

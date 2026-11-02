@@ -12,6 +12,7 @@ import com.example.carriex.R
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import org.json.JSONArray
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.Executors
@@ -23,6 +24,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
     private val handler = Handler(Looper.getMainLooper())
     private val prefs = application.getSharedPreferences("chat_settings", Context.MODE_PRIVATE)
     private val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).callTimeout(180, TimeUnit.SECONDS).build()
+    @Volatile private var generation = 0
     var onChanged: (() -> Unit)? = null
     var release: ReleaseInfo? = null; private set
     var downloaded: File? = null; private set
@@ -31,32 +33,52 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
     var progress = 0; private set
     var error: String? = null; private set
     var checked = false; private set
-    var dismissed = false; private set
-    val visible get() = release != null && !dismissed
+    var visible = false; private set
+    val automatic get() = prefs.getBoolean("update_automatic", true)
+    val previews get() = prefs.getBoolean("update_previews", false)
+    val screenState get() = UpdateScreenState(release, checking, downloading, progress, error, checked, downloaded != null, automatic, previews)
     val providerAuthority get() = "${BuildConfig.APPLICATION_ID}.updates"
     val releasesUrl get() = "https://github.com/${BuildConfig.UPDATE_REPOSITORY}/releases"
 
     fun check(manual: Boolean = false) {
-        if(checking || downloading || (checked && !manual)) return
+        if(manual) open()
+        if(checking || downloading || (!manual && (downloaded != null ||
+                !UpdateSchedule.due(automatic, prefs.getLong("update_last_attempt", 0), System.currentTimeMillis())))) return
+        prefs.edit().putLong("update_last_attempt", System.currentTimeMillis()).apply()
+        val token = ++generation
+        val allowPreviews = previews
         checking = true; error = null; onChanged?.invoke()
         worker.execute {
             val result = runCatching {
-                client.newCall(Request.Builder().url("https://api.github.com/repos/${BuildConfig.UPDATE_REPOSITORY}/releases/latest")
-                    .header("Accept", "application/vnd.github+json").header("X-GitHub-Api-Version", "2026-03-10")
-                    .header("User-Agent", "Carriex/${BuildConfig.VERSION_NAME}").build()).execute().use { response ->
-                    if(response.code == 404) return@use null
-                    check(response.isSuccessful) { getApplication<Application>().getString(R.string.ui_update_check_failed, response.code) }
-                    check(response.body?.source()?.request(1_000_001) != true) { getApplication<Application>().getString(R.string.ui_update_response_large) }
-                    ReleaseInfo.parse(JSONObject(response.body!!.string()), BuildConfig.UPDATE_REPOSITORY, Build.SUPPORTED_ABIS.toList())
-                        ?.takeIf { ReleaseInfo.newer(it.tag, BuildConfig.VERSION_NAME) && (manual || prefs.getString("skipped_update", null) != it.tag) }
+                var newest: ReleaseInfo? = null
+                for(page in 1..10) {
+                    ensureActive(token)
+                    val entries = client.newCall(Request.Builder().url("https://api.github.com/repos/${BuildConfig.UPDATE_REPOSITORY}/releases?per_page=100&page=$page")
+                        .header("Accept", "application/vnd.github+json").header("X-GitHub-Api-Version", "2026-03-10")
+                        .header("User-Agent", "Carriex/${BuildConfig.VERSION_NAME}").build()).execute().use { response ->
+                        if(response.code == 404 && page == 1) return@use JSONArray()
+                        check(response.isSuccessful) { getApplication<Application>().getString(R.string.ui_update_check_failed, response.code) }
+                        check(response.body?.source()?.request(1_000_001) != true) { getApplication<Application>().getString(R.string.ui_update_response_large) }
+                        JSONArray(response.body!!.string())
+                    }
+                    for(index in 0 until entries.length()) {
+                        val candidate = ReleaseInfo.parse(entries.getJSONObject(index), BuildConfig.UPDATE_REPOSITORY, Build.SUPPORTED_ABIS.toList(), allowPreviews)
+                        if(candidate != null && ReleaseInfo.newer(candidate.tag, BuildConfig.VERSION_NAME) &&
+                            (newest == null || ReleaseInfo.newer(candidate.tag, newest.tag))) newest = candidate
+                    }
+                    if(entries.length() < 100) break
+                    check(page < 10) { getApplication<Application>().getString(R.string.ui_update_scan_limit) }
                 }
+                newest
             }
             handler.post {
+                if(token != generation) return@post
                 checking = false; checked = true
                 if(result.isSuccess) {
                     val next = result.getOrNull()
-                    if(next?.tag != release?.tag) downloaded = null
-                    release = next; dismissed = false
+                    if(next != release) { downloaded?.delete(); downloaded = null }
+                    release = next
+                    if(next != null && (manual || prefs.getString("skipped_update", null) != next.tag)) visible = true
                 } else if(manual) error = result.exceptionOrNull()?.message
                 onChanged?.invoke()
             }
@@ -65,18 +87,40 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
 
     fun dismiss(skip: Boolean) {
         if(skip) prefs.edit().putString("skipped_update", release?.tag).apply()
-        dismissed = true; onChanged?.invoke()
+        visible = false; onChanged?.invoke()
+    }
+
+    fun open() { visible = true; onChanged?.invoke() }
+
+    fun preferences(automatic: Boolean, previews: Boolean) {
+        if(checking || downloading) return
+        prefs.edit().putBoolean("update_automatic", automatic).putBoolean("update_previews", previews).apply()
+        if(!previews && release?.preview == true) { release = null; downloaded?.delete(); downloaded = null; checked = false }
+        onChanged?.invoke()
+    }
+
+    fun cancel() {
+        ++generation; client.dispatcher.cancelAll()
+        checking = false; downloading = false; error = null; progress = 0
+        onChanged?.invoke()
+    }
+
+    private fun ensureActive(token: Int) {
+        if(token != generation || Thread.currentThread().isInterrupted) throw java.io.IOException("Canceled")
     }
 
     fun download() {
         val update = release ?: return
-        if(downloading) return
+        if(downloading || checking) return
+        val token = ++generation
         downloading = true; error = null; progress = 0; onChanged?.invoke()
         worker.execute {
             val folder = File(getApplication<Application>().cacheDir, "updates").apply { mkdirs() }
-            val partial = File(folder, "update.part")
-            val destination = File(folder, "update.apk")
+            val id = java.util.UUID.randomUUID().toString()
+            val partial = File(folder, "$id.part")
+            val destination = File(folder, "$id.apk")
             val result = runCatching {
+                ensureActive(token)
                 client.newCall(Request.Builder().url(update.downloadUrl).build()).execute().use { response ->
                     check(response.isSuccessful) { getApplication<Application>().getString(R.string.ui_update_download_failed, response.code) }
                     response.body!!.byteStream().use { source -> partial.outputStream().use { output ->
@@ -85,13 +129,14 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
                         var total = 0L
                         var lastProgress = -1
                         while(true) {
+                            ensureActive(token)
                             val read = source.read(buffer)
                             if(read == -1) break
                             total += read
                             check(total <= update.size && total <= 300_000_000) { getApplication<Application>().getString(R.string.ui_update_size_mismatch) }
                             output.write(buffer, 0, read); digest.update(buffer, 0, read)
                             val value = (total * 100 / update.size).toInt()
-                            if(value != lastProgress) { lastProgress = value; handler.post { progress = value; onChanged?.invoke() } }
+                            if(value != lastProgress) { lastProgress = value; handler.post { if(token == generation) { progress = value; onChanged?.invoke() } } }
                         }
                         check(total == update.size) { getApplication<Application>().getString(R.string.ui_update_size_mismatch) }
                         val hash = digest.digest().joinToString("") { "%02x".format(it) }
@@ -99,11 +144,13 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
                     } }
                 }
                 validatePackage(partial)
+                ensureActive(token)
                 check(partial.renameTo(destination)) { getApplication<Application>().getString(R.string.ui_update_download_unavailable) }
                 destination
             }
             if(result.isFailure) partial.delete()
             handler.post {
+                if(token != generation) { result.getOrNull()?.delete(); return@post }
                 downloading = false; downloaded = result.getOrNull(); error = result.exceptionOrNull()?.message; onChanged?.invoke()
             }
         }
@@ -125,5 +172,5 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
         check(signatures(installed).isNotEmpty() && signatures(archive!!) == signatures(installed)) { app.getString(R.string.ui_update_wrong_signature) }
     }
 
-    override fun onCleared() { onChanged = null; client.dispatcher.cancelAll(); worker.shutdownNow() }
+    override fun onCleared() { ++generation; onChanged = null; client.dispatcher.cancelAll(); worker.shutdownNow() }
 }

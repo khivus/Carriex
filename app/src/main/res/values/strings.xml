@@ -662,4 +662,18 @@
     <string name="lock_password_mismatch">Passwords do not match.</string>
     <string name="lock_saving">Saving password…</string>
     <string name="lock_phone_screen_lock">Use phone screen lock</string>
+    <string name="ui_update_notes_truncated">Notes truncated. Open the full release on GitHub.</string>
+    <string name="ui_update_automatic">Automatic checks</string>
+    <string name="ui_update_automatic_detail">Check once a day when you open the app</string>
+    <string name="ui_update_previews">Include preview releases</string>
+    <string name="ui_update_previews_detail">Also check releases marked as previews</string>
+    <string name="ui_update_installed">Installed v%1$s (%2$d)</string>
+    <string name="ui_update_not_now">Not now</string>
+    <string name="ui_update_available_title">Update available</string>
+    <string name="ui_update_version">App %1$s</string>
+    <string name="ui_update_preview">Preview</string>
+    <string name="ui_update_whats_new">What\'s new</string>
+    <string name="ui_update_asset">%1$s · %2$.1f MB</string>
+    <string name="ui_update_retry_download">Retry download</string>
+    <string name="ui_update_scan_limit">Too many releases to finish checking. Open releases on GitHub.</string>
 </resources>

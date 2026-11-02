@@ -109,11 +109,7 @@ class ChatScreen : Fragment() {
     private var pairingDialog: androidx.appcompat.app.AlertDialog? = null
     private lateinit var model: ChatViewModel
     private lateinit var updates: com.example.carriex.updates.UpdateViewModel
-    private var renderedUpdate: String? = null
-    private var skipUpdate = false
-    private var updateButton: MaterialButton? = null
-    private var updateError: TextView? = null
-    private var updateProgress: ProgressBar? = null
+    private var updateScreen: com.example.carriex.updates.UpdatesScreen? = null
     private val installPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if(Build.VERSION.SDK_INT < 26 || requireContext().packageManager.canRequestPackageInstalls()) installUpdate()
     }
@@ -293,14 +289,14 @@ class ChatScreen : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         model.onStateChanged = { if (this.view != null) render() }
-        updates.onChanged = { if(this.view != null) { if(settingsSection == "updates") settingsBuilt = false; render() } }
+        updates.onChanged = { if(this.view != null) render() }
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, object : OnBackPressedCallback(true) {
             private var fromLeftEdge = false
             override fun handleOnBackStarted(backEvent: BackEventCompat) { fromLeftEdge = backEvent.swipeEdge == BackEventCompat.EDGE_LEFT }
             override fun handleOnBackCancelled() { fromLeftEdge = false }
             override fun handleOnBackPressed() {
                 if(needsSetup) { goBack(); return }
-                if(updates.visible) { updates.dismiss(skipUpdate); return }
+                if(updates.visible) { updates.dismiss(updateScreen?.skipVersion ?: false); return }
                 val gesture = fromLeftEdge
                 fromLeftEdge = false
                 if (drawer.isDrawerOpen(GravityCompat.START)) drawer.closeDrawer(GravityCompat.START)
@@ -334,13 +330,16 @@ class ChatScreen : Fragment() {
             refreshNotificationStatus()
             return
         }
+        if(settingsVisible && settingsSection == "updates" && !updates.visible) {
+            settingsSection = null; settingsBuilt = false; updates.open(); return
+        }
         if(updates.visible) {
             toolbar.visibility = View.GONE; pageActions.showMode(PageActions.NONE)
             drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
             updatePage(); return
         }
-        if(renderedUpdate != null) {
-            renderedUpdate = null; settingsBuilt = false; messageList = null; renderedScope = null
+        if(updateScreen != null) {
+            updateScreen = null; settingsBuilt = false; messageList = null; renderedScope = null
         }
         toolbar.visibility = View.VISIBLE
         showStartupSuggestion()
@@ -389,51 +388,30 @@ class ChatScreen : Fragment() {
     }
 
     private fun updatePage() {
-        val release = updates.release ?: return
-        if(renderedUpdate != release.tag) {
-            renderedUpdate = release.tag; skipUpdate = false
+        if(updateScreen == null) {
             root.removeAllViews(); messageList = null; settingsBuilt = false
-            val notes = spacedList()
-            notes.addView(label(getString(R.string.ui_update_available, release.tag), 24f))
-            notes.addView(label(getString(R.string.ui_current_app_version, com.example.carriex.BuildConfig.VERSION_NAME), 14f, true))
-            notes.addView(label(release.notes.ifBlank { getString(R.string.ui_no_release_notes) }, 16f).apply { setTextIsSelectable(true) })
-            root.addView(ScrollView(requireContext()).apply { addView(notes) }, LinearLayout.LayoutParams(-1, 0, 1f))
-            updateProgress = ProgressBar(requireContext(), null, android.R.attr.progressBarStyleHorizontal).also {
-                it.max = 100; root.addView(it, LinearLayout.LayoutParams(-1, dp(8)))
-            }
-            updateError = label("", 14f).apply { setTextColor(color(androidx.appcompat.R.attr.colorError)) }.also(root::addView)
-            root.addView(MaterialCheckBox(requireContext()).apply {
-                text = getString(R.string.ui_skip_version)
-                setOnCheckedChangeListener { _, checked -> skipUpdate = checked }
-            })
-            root.addView(actionRow().apply {
-                updateButton = addAction(getString(R.string.ui_download_update)) {
-                    if(updates.downloaded != null) installUpdate() else updates.download()
-                }
-                addAction(getString(R.string.ui_dismiss)) { updates.dismiss(skipUpdate) }
-            })
+            updateScreen = com.example.carriex.updates.UpdatesScreen(requireContext(),
+                check = { updates.check(manual = true) },
+                action = { if(updates.downloaded != null) installUpdate() else updates.download() },
+                close = { updates.dismiss(it) }, cancel = updates::cancel,
+                preferences = updates::preferences,
+                browser = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(updates.releasesUrl))) })
+            root.addView(updateScreen, LinearLayout.LayoutParams(-1, -1))
         }
-        updateButton?.apply {
-            isEnabled = !updates.downloading
-            text = when { updates.downloading -> getString(R.string.ui_downloading_update, updates.progress)
-                updates.downloaded != null -> getString(R.string.ui_install_update)
-                else -> getString(R.string.ui_download_update) }
-        }
-        updateProgress?.apply { visibility = if(updates.downloading) View.VISIBLE else View.GONE; progress = updates.progress }
-        updateError?.apply { text = updates.error; visibility = if(updates.error == null) View.GONE else View.VISIBLE }
+        updateScreen?.render(updates.screenState)
     }
 
     private fun installUpdate() {
         val file = updates.downloaded ?: return
         if(Build.VERSION.SDK_INT >= 26 && !requireContext().packageManager.canRequestPackageInstalls()) {
-            updateError?.apply { text = getString(R.string.ui_update_install_permission); visibility = View.VISIBLE }
+            updateScreen?.showError(getString(R.string.ui_update_install_permission))
             installPermission.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${requireContext().packageName}")))
             return
         }
         val uri = androidx.core.content.FileProvider.getUriForFile(requireContext(), updates.providerAuthority, file)
         runCatching { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure {
-            updateError?.apply { text = getString(R.string.ui_update_download_unavailable); visibility = View.VISIBLE }
+            updateScreen?.showError(getString(R.string.ui_update_download_unavailable))
         }
     }
 
@@ -1046,7 +1024,7 @@ class ChatScreen : Fragment() {
                         isClickable = true; isFocusable = true
                         (getChildAt(0) as TextView).setCompoundDrawablesRelativeWithIntrinsicBounds(null, null,
                             menuIcon(R.drawable.ic_chevron_right), null)
-                        setOnClickListener { settingsSection = title; settingsBuilt = false; render() }
+                        setOnClickListener { if(title == "updates") updates.open() else { settingsSection = title; settingsBuilt = false; render() } }
                     }
                 }
             }
@@ -2048,7 +2026,7 @@ class ChatScreen : Fragment() {
         pairingDialog?.dismiss()
         pairingDialog = null
         model.onStateChanged = null
-        updates.onChanged = null; renderedUpdate = null; updateButton = null; updateError = null; updateProgress = null
+        updates.onChanged = null; updateScreen = null
         composer = null
         messageScroll = null; messageList = null; connectionLabel = null; errorLabel = null; sendButton = null; conversationTitle = null
         messageViews.clear()

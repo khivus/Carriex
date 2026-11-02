@@ -6,6 +6,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReleaseInfoTest {
+    @Test fun previewsAreExplicitlyOptInAndDraftsStayExcluded() {
+        val preview = release().put("prerelease", true)
+        assertNull(ReleaseInfo.parse(preview, "khivus/Carriex", listOf("arm64-v8a")))
+        assertTrue(ReleaseInfo.parse(preview, "khivus/Carriex", listOf("arm64-v8a"), previews = true)!!.preview)
+        assertNull(ReleaseInfo.parse(preview.put("draft", true), "khivus/Carriex", listOf("arm64-v8a"), previews = true))
+    }
     private fun release(url: String = "https://github.com/khivus/Carriex/releases/download/v1.10/app-release.apk") =
         JSONObject().put("tag_name", "v1.10").put("body", "Changes").put("assets", JSONArray().put(JSONObject()
             .put("name", "app-release.apk").put("size", 1234).put("browser_download_url", url)))

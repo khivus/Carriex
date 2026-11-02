@@ -3,7 +3,7 @@ package com.example.carriex.updates
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 
-data class ReleaseInfo(val tag: String, val notes: String, val assetName: String, val downloadUrl: String, val size: Long, val sha256: String?) {
+data class ReleaseInfo(val tag: String, val notes: String, val assetName: String, val downloadUrl: String, val size: Long, val sha256: String?, val preview: Boolean = false) {
     companion object {
         fun version(value: String): List<Int>? = value.removePrefix("v").takeIf { it.matches(Regex("[0-9]+(\\.[0-9]+){1,3}")) }
             ?.split('.')?.map { it.toIntOrNull() ?: return null }
@@ -18,8 +18,8 @@ data class ReleaseInfo(val tag: String, val notes: String, val assetName: String
             return false
         }
 
-        fun parse(json: JSONObject, repository: String, abis: List<String>): ReleaseInfo? {
-            if(json.optBoolean("draft") || json.optBoolean("prerelease")) return null
+        fun parse(json: JSONObject, repository: String, abis: List<String>, previews: Boolean = false): ReleaseInfo? {
+            if(json.optBoolean("draft") || (json.optBoolean("prerelease") && !previews)) return null
             val tag = json.optString("tag_name")
             if(version(tag) == null) return null
             val assets = json.optJSONArray("assets") ?: return null
@@ -39,7 +39,7 @@ data class ReleaseInfo(val tag: String, val notes: String, val assetName: String
             val rawDigest = asset.optString("digest").takeIf { it != "null" && it.isNotBlank() }
             val digest = rawDigest?.removePrefix("sha256:")?.takeIf { it.matches(Regex("[a-fA-F0-9]{64}")) }
             if(rawDigest != null && digest == null) return null
-            return ReleaseInfo(tag, json.optString("body").take(100_000), asset.getString("name"), asset.getString("browser_download_url"), asset.getLong("size"), digest)
+            return ReleaseInfo(tag, json.optString("body").take(100_000), asset.getString("name"), asset.getString("browser_download_url"), asset.getLong("size"), digest, json.optBoolean("prerelease"))
         }
     }
 }

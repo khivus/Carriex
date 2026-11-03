@@ -6,13 +6,13 @@ without a release returns 404 and leaves normal startup alone. Publishing the
 repository and a release enables the existing checker; no embedded secret is needed.
 The build property `-PcarriexUpdateRepository=owner/repository` changes this source.
 
-Publish a stable GitHub release with a numeric tag such as `v1.11`, a description
+Publish a stable GitHub release with a numeric tag such as `v1.12`, a description
 of its changes, and a **signed universal APK**. Its Android version name must
 match the tag and its version code must exceed the installed app's code. The
-current development version is `1.11`, code `12`. Use the same application ID
+current development version is `1.12`, code `13`. Use the same application ID
 and signing key for every update. Android Studio's signed APK export can create
 the release artifact; `assembleRelease` alone does not configure release signing.
-Do not publish a debug APK. A single `Carriex-v1.11-universal.apk` is recommended;
+Do not publish a debug APK. A single `Carriex-v1.12-universal.apk` is recommended;
 ABI-specific assets may instead use Android ABI names in their filenames.
 
 Settings > App updates opens the full-screen updater even when no release is
@@ -46,6 +46,13 @@ advertised range whenever they change the protocol or support a new app release.
 Live downloading and installation from GitHub can be exercised after a newer
 signed release is public. Local tests cover release selection, version ordering,
 compatibility and Android UI independently of repository visibility.
+
+## Release 1.12
+
+App 1.12/code 13 includes delivery recovery, the Markdown updater, notification
+setup prompts and automatic diagnostic logs. Update the relay to 0.7.0 first;
+protocol 3 is unchanged, but older servers advertise a maximum app code of 12.
+The existing setup revision, app identity and release signing key are preserved.
 
 ## Test the 1.10 to 1.11 update
 

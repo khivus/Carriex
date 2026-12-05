@@ -28,6 +28,7 @@ class CountTransportTest {
             assertEquals("GET", request.method)
             assertEquals("/messages/${auth.userId}/count", request.path)
             assertEquals("Bearer ${"s".repeat(43)}", request.getHeader("Authorization"))
+            assertEquals("identity", request.getHeader("Accept-Encoding"))
             assertEquals(0, auth.requests)
             assertEquals(1, server.requestCount)
         }

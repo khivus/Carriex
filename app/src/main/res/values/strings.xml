@@ -525,6 +525,7 @@
     <string name="ui_this_address_did_not_return_a_carriex_health_response">"This address did not return a Carriex health response"</string>
     <string name="ui_server_identity_could_not_be_verified_check_the_address_device_clock_a">"Server identity could not be verified. Check the address, device clock and saved pairing. If the server key changed, verify it with its owner before pairing again."</string>
     <string name="ui_cannot_authenticate_with">"Cannot authenticate with %1$s: %2$s"</string>
+    <string name="ui_relay_does_not_support_protected_chat">"This relay does not support protected chat. Update the relay."</string>
     <string name="ui_unreachable">"Unreachable"</string>
     <string name="ui_server_must_support_x3dh_http_update_the_relay">"Server must support X3DH (HTTP %1$s); update the relay"</string>
     <string name="ui_server_must_support_x3dh_http">"Server must support X3DH (HTTP %1$s)"</string>

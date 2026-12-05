@@ -24,7 +24,8 @@ class TransportDiagnosticsTest {
             override fun invalidate(token: String) {}
         }
         AppLog.configure(logger)
-        val transport = ServerTransport(server.url("/").newBuilder().host("127.0.0.1").build().toString(),auth)
+        val transport = ServerTransport(server.url("/").newBuilder().host("127.0.0.1").build().toString(),auth,
+            requireCoverTransport = false)
         try {
             val result = transport.sendMessageResult(Message(auth.userId,"b".repeat(64),"SECRET_CIPHERTEXT".toByteArray(),Message.MessageType.DATA))
             assertFalse(result.accepted); assertTrue(result.retryable)

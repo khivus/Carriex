@@ -52,7 +52,8 @@ class CountTransport(
             val credential = read()?.takeIf { it.expiresAt > now() } ?: issue()
             val request = Request.Builder().url(base.newBuilder().addPathSegment("messages")
                 .addPathSegment(auth.userId).addPathSegment("count").build())
-                .header("Authorization", "Bearer ${credential.token}").get().build()
+                .header("Authorization", "Bearer ${credential.token}")
+                .header("Accept-Encoding", "identity").get().build()
             client.newCall(request).execute().use { response ->
                 if (response.code == 401 && attempt == 0) { write(null); return@repeat }
                 if (response.code == 404) throw IOException("Update this relay to support count notifications")

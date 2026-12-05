@@ -88,7 +88,7 @@ class PairedServerIntegrationTest {
                 val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
                 while (receiver.connectionStatus != ServerTransport.ConnectionStatus.CONNECTED && System.nanoTime() < deadline) Thread.sleep(20)
                 assertEquals(ServerTransport.ConnectionStatus.CONNECTED, receiver.connectionStatus)
-                val message = Message(alice.userId, bob.userId, "paired TLS".toByteArray(), Message.MessageType.DATA)
+                val message = Message(alice.userId, bob.userId, ByteArray(3700) { it.toByte() }, Message.MessageType.DATA)
                 assertTrue(sender.sendMessage(message))
                 val delivered = received.poll(5, TimeUnit.SECONDS)!!
                 assertEquals(alice.userId, delivered.from)

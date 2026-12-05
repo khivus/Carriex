@@ -547,6 +547,7 @@ internal val errorResources = listOf(
     ErrorResource(R.string.ui_device_authentication_failed),
     ErrorResource(R.string.ui_sender_identity_mismatch),
     ErrorResource(R.string.ui_this_address_did_not_return_a_carriex_health_response),
+    ErrorResource(R.string.ui_relay_does_not_support_protected_chat),
     ErrorResource(R.string.ui_server_identity_could_not_be_verified_check_the_address_device_clock_a),
     ErrorResource(R.string.ui_cannot_authenticate_with, 1),
     ErrorResource(R.string.ui_unreachable),

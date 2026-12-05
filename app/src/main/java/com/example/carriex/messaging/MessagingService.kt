@@ -61,6 +61,7 @@ class MessagingService(
         } }
         transport.connectWebSocket(userId) { message -> enqueue { receive(message) } }
         enqueue { retryPending() }
+        fetchNewMessages()
     }
     private fun refreshPrekeys() {
         val status = transport.prekeyStatus()
@@ -73,6 +74,9 @@ class MessagingService(
         protocol.prekeyWarning()?.let { reportError(it) }
         refreshAt = System.currentTimeMillis() + 3_600_000
     }
+    /** Recover messages queued while the connection was down, including in the background. */
+    fun recoverConnection() = enqueue { fetchNewMessages() }
+
     fun fetchNewMessages() {
         if (!ready || closed || !fetching.compareAndSet(false, true)) return
         enqueue {

@@ -15,13 +15,17 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.ByteString
 import org.json.JSONObject
 import java.io.IOException
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
-/** Authenticated WebSocket transport with authenticated HTTP fallback. */
+/** Authenticated chat transport. Normal app connections require the fixed-frame subprotocol. */
 class ServerTransport(
     private val baseUrl: String,
     private val authentication: ServerAuthentication,
@@ -29,10 +33,12 @@ class ServerTransport(
     private val client: OkHttpClient = OkHttpClient.Builder()
         .pingInterval(20, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).build(),
+    private val requireCoverTransport: Boolean = true,
 ) {
     @Volatile var serverCompatibility: ServerCompatibility? = null
         private set
     private val base = baseUrl.toHttpUrl()
+    private val socketClient = if (requireCoverTransport) client.newBuilder().pingInterval(0, TimeUnit.SECONDS).build() else client
     init { DeviceAuthentication.requireSecureEndpoint(base) }
 
     enum class ConnectionStatus(val label: String) {
@@ -51,11 +57,31 @@ class ServerTransport(
     private val retries = Executors.newSingleThreadScheduledExecutor { task ->
         Thread(task, "carriex-reconnect").apply { isDaemon = true }
     }
-    private class Connection(val receive: (Message) -> Unit) {
+    private class Connection(@Volatile var receive: ((Message) -> Unit)?) {
         var socket: WebSocket? = null
         var connected = false
         var failures = 0
         var retry: ScheduledFuture<*>? = null
+        var cover: CoverSession? = null
+        var tick: ScheduledFuture<*>? = null
+        var ready = CompletableFuture<CoverSession>()
+
+        fun clearSocket() {
+            tick?.cancel(false)
+            tick = null
+            cover?.close()
+            cover = null
+            if (ready.isDone) ready = CompletableFuture()
+            socket?.cancel()
+            socket = null
+            connected = false
+        }
+
+        fun close() {
+            retry?.cancel(false)
+            clearSocket()
+            ready.completeExceptionally(IOException("Chat connection closed"))
+        }
     }
     private val connections = mutableMapOf<String, Connection>()
 
@@ -69,12 +95,20 @@ class ServerTransport(
     fun connectWebSocket(userId: String, onMessageReceived: (Message) -> Unit) {
         check(!closed) { "Transport is closed" }
         require(userId == authentication.userId) { "Device identity mismatch" }
-        connections.remove(userId)?.let { it.retry?.cancel(false); it.socket?.cancel() }
+        if (requireCoverTransport) {
+            connections[userId]?.let { it.receive = onMessageReceived; return }
+        }
+        connections.remove(userId)?.close()
+        startConnection(userId, onMessageReceived)
+    }
+
+    private fun startConnection(userId: String, onMessageReceived: ((Message) -> Unit)?): Connection {
         val connection = Connection(onMessageReceived)
         connections[userId] = connection
         status(ConnectionStatus.CONNECTING)
         // Signing and challenge exchange never block the UI thread or transport lock.
         connection.retry = retries.schedule({ openSocket(userId, connection) }, 0, TimeUnit.MILLISECONDS)
+        return connection
     }
 
     private fun openSocket(userId: String, connection: Connection) {
@@ -94,13 +128,31 @@ class ServerTransport(
         }
         synchronized(this) {
             if (connections[userId] !== connection || closed) return
-            val url = base.newBuilder().addPathSegment("ws").addPathSegment(userId).build()
-            val request = Request.Builder().url(url).header("Authorization", "Bearer $token").build()
-            connection.socket = client.newWebSocket(request, object : WebSocketListener() {
+            val url = base.newBuilder().addPathSegment("ws").apply {
+                if (requireCoverTransport) addPathSegment("cover")
+            }.addPathSegment(userId).build()
+            val request = Request.Builder().url(url).header("Authorization", "Bearer $token").apply {
+                if (requireCoverTransport) header("Sec-WebSocket-Protocol", CoverFrames.PROTOCOL)
+            }.build()
+            connection.socket = socketClient.newWebSocket(request, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     synchronized(this@ServerTransport) {
                         if (connections[userId] !== connection || connection.socket !== webSocket) {
                             webSocket.cancel(); return
+                        }
+                        if (requireCoverTransport) {
+                            if (response.header("Sec-WebSocket-Protocol") != CoverFrames.PROTOCOL ||
+                                response.header("Sec-WebSocket-Extensions") != null) {
+                                connectionError = "This relay does not support protected chat. Update the relay."
+                                reconnect(webSocket)
+                                return
+                            }
+                            val cover = CoverSession(webSocket)
+                            connection.cover = cover
+                            connection.tick = retries.scheduleWithFixedDelay(
+                                cover::tick, 0, CoverFrames.SLOT_MILLIS, TimeUnit.MILLISECONDS,
+                            )
+                            connection.ready.complete(cover)
                         }
                         connection.connected = true
                         connection.failures = 0
@@ -109,26 +161,45 @@ class ServerTransport(
                     }
                 }
                 override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (requireCoverTransport) {
+                        reconnect(webSocket)
+                        return
+                    }
                     synchronized(this@ServerTransport) {
                         if (connections[userId] !== connection || connection.socket !== webSocket) return
                     }
-                    try {
-                        val payload = JSONObject(text)
-                        if (payload.optString("type") == "message") {
-                            decodeMessage(payload.getJSONObject("message"), userId)?.let(connection.receive)
-                        } else if (payload.optString("type") == "receipt") {
-                            onReceipt?.invoke(payload.getString("id"), payload.getString("state"))
-                        } else if (payload.optString("type") == "groups") {
-                            onGroupsChanged?.invoke()
-                        }
-                    } catch (e: Exception) { AppLog.failure("WS","INVALID_FRAME",e,"server" to AppLog.ref(baseUrl)) }
+                    try { handleEvent(JSONObject(text)) }
+                    catch (e: Exception) { AppLog.failure("WS","INVALID_FRAME",e,"server" to AppLog.ref(baseUrl)) }
                 }
+
+                override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                    val cover = synchronized(this@ServerTransport) {
+                        if (connections[userId] !== connection || connection.socket !== webSocket) return
+                        connection.cover
+                    } ?: return
+                    try {
+                        cover.receive(bytes)?.let(::handleEvent)
+                    } catch (e: Exception) {
+                        AppLog.failure("WS","INVALID_FRAME",e,"server" to AppLog.ref(baseUrl))
+                        reconnect(webSocket)
+                    }
+                }
+
+                private fun handleEvent(payload: JSONObject) {
+                    when (payload.optString("type")) {
+                        "message" -> connection.receive?.let { receive ->
+                            val message = payload.getJSONObject("message")
+                            decodeInboxMessage(message, userId)?.let(receive)
+                        }
+                        "receipt" -> onReceipt?.invoke(payload.getString("id"), payload.getString("state"))
+                        "groups" -> onGroupsChanged?.invoke()
+                    }
+                }
+
                 private fun reconnect(webSocket: WebSocket) {
                     synchronized(this@ServerTransport) {
                         if (connections[userId] !== connection || connection.socket !== webSocket) return
-                        connection.connected = false
-                        connection.socket = null
-                        webSocket.cancel()
+                        connection.clearSocket()
                         scheduleReconnect(userId, connection)
                     }
                 }
@@ -163,6 +234,7 @@ class ServerTransport(
         MessageLimits.requireWire(message.content)
         val connection = connections[message.from] ?: return false
         if (!connection.connected) return false
+        if (requireCoverTransport) return connection.cover?.offerMessage(encodeMessage(message).toString()) == true
         return connection.socket?.send(encodeMessage(message).put("type", "send").toString()) == true
     }
 
@@ -170,7 +242,7 @@ class ServerTransport(
     fun disconnectWebSockets() {
         val previous = connections.values.toList()
         connections.clear()
-        previous.forEach { it.retry?.cancel(false); it.socket?.cancel() }
+        previous.forEach(Connection::close)
         status(ConnectionStatus.DISCONNECTED)
     }
 
@@ -197,6 +269,10 @@ class ServerTransport(
                     }
                     serverCompatibility = ServerCompatibility.parse(health, com.example.carriex.BuildConfig.VERSION_CODE)
                     if(serverCompatibility?.level == ServerCompatibility.Level.INCOMPATIBLE) return false
+                    if (requireCoverTransport && health.optString("cover_transport") != CoverFrames.PROTOCOL) {
+                        connectionError = "This relay does not support protected chat. Update the relay."
+                        return false
+                    }
                 }
             authentication.token()
             true
@@ -225,6 +301,7 @@ class ServerTransport(
     }
 
     private fun authenticated(request: Request): Response {
+        if (requireCoverTransport) return protectedRequest(request)
         repeat(2) { attempt ->
             val token = authentication.token()
             val response = execute(request.newBuilder().header("Authorization", "Bearer $token").build())
@@ -233,6 +310,30 @@ class ServerTransport(
             authentication.invalidate(token)
         }
         error("Unreachable")
+    }
+
+    private fun protectedRequest(request: Request): Response {
+        val ready = synchronized(this) {
+            if (closed) throw IOException("Chat connection closed")
+            val userId = authentication.userId
+            (connections[userId] ?: startConnection(userId, null)).ready
+        }
+        val cover = try { ready.get(15, TimeUnit.SECONDS) }
+        catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IOException("Chat connection was interrupted", e)
+        } catch (e: TimeoutException) {
+            throw IOException(connectionError ?: "Protected chat connection is unavailable", e)
+        } catch (e: ExecutionException) {
+            throw IOException("Protected chat connection was interrupted", e.cause)
+        }
+        val started = System.nanoTime()
+        return cover.request(request).also { response ->
+            AppLog.event("WS", "RESPONSE", "server" to AppLog.ref(baseUrl),
+                "endpoint" to DiagnosticPrivacy.endpoint(request.url.pathSegments), "method" to request.method,
+                "status" to response.code, "ms" to (System.nanoTime() - started) / 1_000_000,
+                level = if (response.code >= 400) "WARN" else "INFO")
+        }
     }
 
     private fun prekeys(path: List<String>, body: JSONObject? = null): JSONObject {
@@ -315,11 +416,7 @@ class ServerTransport(
                     for (index in 0 until messages.length()) {
                         val payload = messages.getJSONObject(index)
                         pageCursor = maxOf(pageCursor,payload.optLong("cursor",0))
-                        try { decodeMessage(payload,userId)?.let(result::add) } catch (_: Exception) {
-                            // Preserve a routable malformed packet for local quarantine.
-                            if (payload.optString("id").matches(Regex("[0-9a-f]{32}")) && payload.optString("from").matches(Regex("[0-9a-f]{64}")))
-                                result.add(Message(payload.getString("from"),userId,ByteArray(0),Message.MessageType.DATA,payload.getString("id")))
-                        }
+                        decodeInboxMessage(payload, userId)?.let(result::add)
                     }
                     page.optLong("next_cursor", if(messages.length()<500) 0L else pageCursor)
                 }
@@ -387,6 +484,16 @@ class ServerTransport(
         val type = Message.MessageType.values().getOrElse(bytes[0].toInt()) { Message.MessageType.DATA }
         return Message(payload.getString("from"), userId, bytes.copyOfRange(1, bytes.size), type,
             payload.optString("id").ifEmpty { java.util.UUID.randomUUID().toString().replace("-", "") })
+    }
+    private fun decodeInboxMessage(payload: JSONObject, userId: String): Message? = try {
+        decodeMessage(payload, userId)
+    } catch (_: Exception) {
+        // Preserve a routable malformed packet for local quarantine.
+        val id = payload.optString("id")
+        val sender = payload.optString("from")
+        if (id.matches(Regex("[0-9a-f]{32}")) && sender.matches(Regex("[0-9a-f]{64}")))
+            Message(sender, userId, ByteArray(0), Message.MessageType.DATA, id)
+        else null
     }
     private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
     private fun String.decodeHex(): ByteArray {

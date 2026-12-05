@@ -524,6 +524,7 @@
     <string name="ui_sender_identity_mismatch">"Идентификатор отправителя не совпадает"</string>
     <string name="ui_this_address_did_not_return_a_carriex_health_response">"По этому адресу не получен ответ о состоянии сервера Carriex"</string>
     <string name="ui_server_identity_could_not_be_verified_check_the_address_device_clock_a">"Не удалось проверить подлинность сервера. Проверьте адрес, время на устройстве и сохранённые данные подключения. Если ключ сервера изменился, сверьте его с владельцем перед повторным добавлением."</string>
+    <string name="ui_relay_does_not_support_protected_chat">"Этот сервер не поддерживает защищённый транспорт чата. Обновите сервер."</string>
     <string name="ui_cannot_authenticate_with">"Не удалось пройти аутентификацию на %1$s: %2$s"</string>
     <string name="ui_unreachable">"Недоступен"</string>
     <string name="ui_server_must_support_x3dh_http_update_the_relay">"Сервер должен поддерживать X3DH (HTTP %1$s); обновите сервер"</string>

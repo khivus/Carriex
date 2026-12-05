@@ -98,7 +98,7 @@ class DeviceServerIntegrationTest {
         }
     }
 
-    @Test fun actualClientRecoversHttpSessionAndWebSocketAfterServerRestart() {
+    @Test fun actualClientRecoversProtectedSessionAndWebSocketAfterServerRestart() {
         server().use { server ->
             val identity = identity()
             val transport = ServerTransport(server.url, DeviceAuthentication(server.url, identity), 100)
@@ -112,7 +112,7 @@ class DeviceServerIntegrationTest {
                 server.start()
                 awaitStatus(transport, ServerTransport.ConnectionStatus.CONNECTED)
                 transport.disconnectWebSockets()
-                // Force another restart while HTTP still holds a cached bearer token.
+                // Force another restart while the client still holds a cached bearer token.
                 server.stop(); server.start()
                 val message = Message(identity.userId, identity.userId, "after restart".toByteArray(), Message.MessageType.DATA)
                 assertTrue(transport.sendMessage(message))

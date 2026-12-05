@@ -16,7 +16,8 @@ class SendFailureTest {
                 override fun token()="test"
                 override fun invalidate(token:String) { }
             }
-            val transport=ServerTransport(server.url("/").newBuilder().host("127.0.0.1").build().toString(),auth)
+            val transport=ServerTransport(server.url("/").newBuilder().host("127.0.0.1").build().toString(),auth,
+                requireCoverTransport = false)
             val message=Message(auth.userId,"b".repeat(64),"wire".toByteArray(),Message.MessageType.DATA)
             try {
                 listOf(413 to false,409 to false,429 to true,503 to true).forEach { (code,retryable) ->

@@ -29,7 +29,7 @@ class ServerTransportTest {
                     socket.getOutputStream().write(("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 30\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body").toByteArray())
                 }
             }.apply { isDaemon = true; start() }
-            val transport = ServerTransport("http://127.0.0.1:${server.localPort}",auth())
+            val transport = ServerTransport("http://127.0.0.1:${server.localPort}", auth(), requireCoverTransport = false)
             try {
                 val result = transport.sendMessageResult(Message("alice","bob",byteArrayOf(1),Message.MessageType.DATA))
                 assertFalse(result.accepted); assertTrue(result.retryable)
@@ -71,7 +71,7 @@ class ServerTransportTest {
     }
     @Test fun reconnectsAfterAbruptDropAndStopsOnDisconnect() {
         Peer().use { peer ->
-            val transport = ServerTransport(peer.url, auth(), 30)
+            val transport = ServerTransport(peer.url, auth(), 30, requireCoverTransport = false)
             val events = LinkedBlockingQueue<ServerTransport.ConnectionStatus>()
             transport.onConnectionStatusChanged = { events.offer(it) }
             try {
@@ -90,7 +90,7 @@ class ServerTransportTest {
     }
     @Test fun intentionalDisconnectCancelsScheduledRetry() {
         Peer().use { peer ->
-            val transport = ServerTransport(peer.url, auth(), 500)
+            val transport = ServerTransport(peer.url, auth(), 500, requireCoverTransport = false)
             val events = LinkedBlockingQueue<ServerTransport.ConnectionStatus>()
             transport.onConnectionStatusChanged = { events.offer(it) }
             try {
@@ -110,7 +110,7 @@ class ServerTransportTest {
     }
     @Test fun retriesInitialHandshakeFailure() {
         Peer().use { peer ->
-            val transport = ServerTransport(peer.url, auth(), 30)
+            val transport = ServerTransport(peer.url, auth(), 30, requireCoverTransport = false)
             val events = LinkedBlockingQueue<ServerTransport.ConnectionStatus>()
             transport.onConnectionStatusChanged = { events.offer(it) }
             try {
@@ -125,7 +125,7 @@ class ServerTransportTest {
     }
     @Test fun reconnectsAfterServerCloseFrame() {
         Peer().use { peer ->
-            val transport = ServerTransport(peer.url, auth(), 30)
+            val transport = ServerTransport(peer.url, auth(), 30, requireCoverTransport = false)
             val events = LinkedBlockingQueue<ServerTransport.ConnectionStatus>()
             transport.onConnectionStatusChanged = { events.offer(it) }
             try {

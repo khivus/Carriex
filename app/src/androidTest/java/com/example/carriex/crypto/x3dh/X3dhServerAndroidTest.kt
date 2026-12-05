@@ -64,7 +64,8 @@ class X3dhServerAndroidTest {
                     .body("{}".toResponseBody()).build()
                 else chain.proceed(chain.request())
             }.build()
-            rx = ServerTransport(url, DeviceAuthentication(url, bob), client=rejectAcks)
+            // Exercise the legacy endpoint only where this fixture injects an HTTP failure.
+            rx = ServerTransport(url, DeviceAuthentication(url, bob), client=rejectAcks, requireCoverTransport = false)
             val queued = rx.getAllMessages(bob.userId).single()
             assertFalse(String(queued.content).contains("offline over Flask"))
             assertEquals("init", org.json.JSONObject(String(queued.content)).getString("mode"))

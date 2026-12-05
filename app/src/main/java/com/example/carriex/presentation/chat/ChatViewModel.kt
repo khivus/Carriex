@@ -264,10 +264,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     candidate.onConnectionStatusChanged = { status -> handler.post {
                         if (attempt == generation && connectionStatus != status) {
                             connectionStatus = status
-                            if(status == ServerTransport.ConnectionStatus.CONNECTED &&
-                                !preferences.getBoolean("startup_suggestion_seen", false)) {
-                                preferences.edit().putBoolean("startup_suggestion_seen", true).commit()
-                                if(autoConnectUrl == null) startupSuggestion = server
+                            if (status == ServerTransport.ConnectionStatus.CONNECTED) {
+                                service?.recoverConnection()
+                                groupService?.sync()
+                                if (!preferences.getBoolean("startup_suggestion_seen", false)) {
+                                    preferences.edit().putBoolean("startup_suggestion_seen", true).commit()
+                                    if (autoConnectUrl == null) startupSuggestion = server
+                                }
                             }
                             changed()
                         }

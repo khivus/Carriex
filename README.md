@@ -166,9 +166,19 @@ complete actual HTTPS authentication and WebSocket messaging with that pairing.
 The chat list and conversation screen show the current WebSocket connection status.
 After a failed handshake, connection loss, or server close, the app retries after
 1, 2, 4, 8, 16, then at most 30 seconds. A successful connection resets the delay.
-WebSocket pings run every 20 seconds to detect stalled connections. Changing the
-server or closing the ViewModel cancels retries and releases transport resources.
-Existing HTTP sending/polling fallback remains available during reconnection.
+The app requires a relay that supports `carriex-cover-v1`. While connected, each
+direction sends a 1,024-byte WebSocket data frame every 200 ms. Idle slots carry
+random cover data. Short chat operations are padded and long ones are reassembled
+from consecutive fragments. Direct messages, group activity, key operations and
+receipts share this stream. This framing also supports future attachment chunks.
+
+Missing frames trigger reconnection. Pending messages stay queued locally or on
+the relay and resume over the protected connection. Switching servers or closing
+the ViewModel ends the stream and cancels retries. Cover traffic uses roughly
+35 MiB per connected hour in both directions before network overhead. Over TLS,
+it reduces the visibility of individual chat operations to network observers.
+Endpoint addresses, connection times and network-level variation remain visible,
+and the relay can see the routing data it needs to deliver messages.
 
 Run `./gradlew.bat :app:testDebugUnitTest :app:assembleDebug` to test and build.
 `ServerTransportTest` uses real localhost sockets for initial handshake failure,

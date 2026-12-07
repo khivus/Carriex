@@ -261,19 +261,19 @@ class ServerTransport(
     /** Verify protocol availability, then prove ownership before entering chat. */
     fun testServerActive(): Boolean {
         connectionError = null
+        serverCompatibility = null
         return try {
             execute(Request.Builder().url(base.newBuilder().addPathSegment("health").build()).build()).use { response ->
-                    val health = JSONObject(response.body!!.string())
-                    if (response.code != 200 || health.optString("status") != "alive") {
-                        throw IOException("This address did not return a Carriex health response")
-                    }
-                    serverCompatibility = ServerCompatibility.parse(health, com.example.carriex.BuildConfig.VERSION_CODE)
-                    if(serverCompatibility?.level == ServerCompatibility.Level.INCOMPATIBLE) return false
-                    if (requireCoverTransport && health.optString("cover_transport") != CoverFrames.PROTOCOL) {
-                        connectionError = "This relay does not support protected chat. Update the relay."
-                        return false
-                    }
+                val health = JSONObject(response.body!!.string())
+                if (response.code != 200 || health.optString("status") != "alive") {
+                    throw IOException("This address did not return a Carriex health response")
                 }
+                val compatibility = ServerCompatibility.parse(
+                    health, com.example.carriex.BuildConfig.VERSION_CODE, requireCoverTransport,
+                )
+                serverCompatibility = compatibility
+                if (compatibility.level == ServerCompatibility.Level.INCOMPATIBLE) return false
+            }
             authentication.token()
             true
         } catch (_: javax.net.ssl.SSLException) {

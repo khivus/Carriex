@@ -73,15 +73,37 @@ class ProtectedTransportTest {
         }
     }
 
-    @Test fun rejectsAHealthyRelayThatDoesNotAdvertiseCoverTransport() {
+    @Test fun reportsThePreviousRelayVersionAsOutdatedBeforeAuthentication() {
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().setBody("""{"status":"alive"}"""))
+            server.enqueue(MockResponse().setBody("""
+                {"status":"alive","version":"0.7.0","compatibility":{"protocol":3,
+                "min_app_version_code":10,"recommended_app_version_code":11,"max_app_version_code":13}}
+            """.trimIndent()))
+            val authentication = object : ServerAuthentication by auth {
+                override fun token(): String = error("An incompatible server must not trigger authentication")
+            }
+            val url = server.url("/").newBuilder().host("127.0.0.1").build().toString()
+            val transport = ServerTransport(url, authentication)
+            try {
+                assertFalse(transport.testServerActive())
+                assertEquals(ServerCompatibility("0.7.0", ServerCompatibility.Level.INCOMPATIBLE,
+                    ServerCompatibility.Action.UPDATE_SERVER), transport.serverCompatibility)
+                assertNull(transport.connectionError)
+                assertEquals("/health", server.takeRequest(1, TimeUnit.SECONDS)?.path)
+                assertEquals(1, server.requestCount)
+            } finally { transport.close() }
+        }
+    }
+
+    @Test fun failedHealthCheckLeavesCompatibilityUnknown() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(503).setBody("""{"status":"alive"}"""))
             val url = server.url("/").newBuilder().host("127.0.0.1").build().toString()
             val transport = ServerTransport(url, auth)
             try {
                 assertFalse(transport.testServerActive())
-                assertTrue(transport.connectionError.orEmpty().contains("protected chat"))
-                assertEquals("/health", server.takeRequest().path)
+                assertNull(transport.serverCompatibility)
+                assertNotNull(transport.connectionError)
                 assertEquals(1, server.requestCount)
             } finally { transport.close() }
         }

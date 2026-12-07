@@ -50,6 +50,7 @@ import com.example.carriex.diagnostics.AppDiagnostics
 import com.example.carriex.diagnostics.LogViewModel
 import com.example.carriex.diagnostics.LogsScreen
 import com.example.carriex.servers.PairedServer
+import com.example.carriex.transport.ServerCompatibility
 import com.example.carriex.localization.UiErrors
 import com.example.carriex.localization.AppLanguage
 import com.example.carriex.localization.LocalizedFormat
@@ -441,32 +442,38 @@ class ChatScreen : Fragment() {
         }
     }
 
-    private fun compatibilityStatus(server: PairedServer): String? {
-        val status = model.compatibilityByServer[server.fingerprint] ?: return null
+    private fun compatibilityStatus(server: PairedServer): String {
+        val status = model.compatibilityByServer[server.fingerprint]
+            ?: return getString(R.string.ui_server_compatibility_unknown)
         return getString(R.string.ui_server_version, status.version ?: getString(R.string.ui_version_unknown), getString(when(status.level) {
-            com.example.carriex.transport.ServerCompatibility.Level.FULL -> R.string.ui_compat_full
-            com.example.carriex.transport.ServerCompatibility.Level.LIMITED -> R.string.ui_compat_limited
-            else -> R.string.ui_compat_incompatible
+            ServerCompatibility.Level.FULL -> R.string.ui_compat_full
+            ServerCompatibility.Level.LIMITED -> R.string.ui_compat_limited
+            ServerCompatibility.Level.INCOMPATIBLE ->
+                if (status.action == ServerCompatibility.Action.UPDATE_SERVER)
+                    R.string.ui_compat_outdated_server else R.string.ui_compat_incompatible
         }))
     }
 
     private fun compatibilityNotice(parent: LinearLayout, server: PairedServer) {
         val status = model.compatibilityByServer[server.fingerprint] ?: return
-        if(status.level == com.example.carriex.transport.ServerCompatibility.Level.FULL) return
-        val limited = status.level == com.example.carriex.transport.ServerCompatibility.Level.LIMITED
+        if(status.level == ServerCompatibility.Level.FULL) return
+        val limited = status.level == ServerCompatibility.Level.LIMITED
         val hiddenKey = "compatibility_notice_${server.fingerprint}"
         val noticeVersion = "${com.example.carriex.BuildConfig.VERSION_CODE}:${status.version}:${status.action}"
         if(limited && setupPreferences.getString(hiddenKey, null) == noticeVersion) return
         val guidance = getString(when(status.action) {
-            com.example.carriex.transport.ServerCompatibility.Action.UPDATE_APP -> R.string.ui_compat_update_app
-            com.example.carriex.transport.ServerCompatibility.Action.OLDER_APP_OR_HOST -> R.string.ui_compat_older_app
+            ServerCompatibility.Action.UPDATE_APP -> R.string.ui_compat_update_app
+            ServerCompatibility.Action.OLDER_APP_OR_HOST -> R.string.ui_compat_older_app
+            ServerCompatibility.Action.UPDATE_SERVER -> R.string.ui_compat_update_server
             else -> R.string.ui_compat_ask_host
         })
         val detail = if(limited) "${getString(R.string.ui_compat_limited_detail)}\n\n$guidance" else guidance
-        val notice = settingCard(parent, compatibilityStatus(server).orEmpty(), detail)
-        if(status.level == com.example.carriex.transport.ServerCompatibility.Level.INCOMPATIBLE)
+        val notice = settingCard(parent, compatibilityStatus(server), detail)
+        if(status.level == ServerCompatibility.Level.INCOMPATIBLE)
             notice.contentDescription = getString(R.string.ui_server_incompatible_prompt, detail)
-        notice.addView(button(getString(R.string.ui_open_releases)) { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(updates.releasesUrl))) })
+        if (status.action != ServerCompatibility.Action.UPDATE_SERVER) {
+            notice.addView(button(getString(R.string.ui_open_releases)) { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(updates.releasesUrl))) })
+        }
         if(limited) notice.addView(button(getString(R.string.ui_hide_message)) {
             setupPreferences.edit().putString(hiddenKey, noticeVersion).apply()
             parent.removeView(notice)
@@ -509,7 +516,7 @@ class ChatScreen : Fragment() {
                 }, LinearLayout.LayoutParams(dp(48), dp(48)))
             })
             row.addView(label(server.url, 14f, true))
-            compatibilityStatus(server)?.let { row.addView(label(it, 14f, true)) }
+            row.addView(label(compatibilityStatus(server), 14f, true))
             val status = model.statusFor(server)
             row.addView(label(UiErrors.text(requireContext(), status.label), 14f, status != com.example.carriex.transport.ServerTransport.ConnectionStatus.CONNECTED).apply {
                 if (status == com.example.carriex.transport.ServerTransport.ConnectionStatus.CONNECTED)
@@ -560,7 +567,7 @@ class ChatScreen : Fragment() {
     private fun showServerDetails(server: PairedServer) {
         MaterialAlertDialogBuilder(requireContext()).setTitle(server.name)
             .setMessage(getString(R.string.ui_n_ntrusted_server_key_n, server.url, server.fingerprint.chunked(8).joinToString(" ")) +
-                (compatibilityStatus(server)?.let { "\n\n$it" } ?: ""))
+                "\n\n${compatibilityStatus(server)}")
             .setPositiveButton(getString(R.string.ui_done), null).show()
     }
 
@@ -1754,10 +1761,12 @@ class ChatScreen : Fragment() {
 
     private fun requestsPage() {
         messageList = null; pageScroll = null; renderedScope = null
-        val serverScope = model.viewedServer?.fingerprint ?: return
+        val server = model.viewedServer ?: return
+        val serverScope = server.fingerprint
         MessageRequestNotifications.clear(requireContext(), serverScope)
         MessageRequestNotifications.dismissInvitations(requireContext(), serverScope)
         val content = settingsContent()
+        compatibilityNotice(content, server)
         model.error?.let { content.addView(label(UiErrors.text(requireContext(), it), 14f, true)) }
         content.addView(label(getString(R.string.ui_message_requests), 22f).apply { setTypeface(typeface, Typeface.BOLD) })
         val requests = model.messageRequests()

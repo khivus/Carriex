@@ -585,6 +585,9 @@
     <string name="ui_compat_full">"Полная совместимость"</string>
     <string name="ui_compat_limited">"Частичная совместимость"</string>
     <string name="ui_compat_incompatible">"Несовместимо"</string>
+    <string name="ui_compat_outdated_server">"Устарел и несовместим"</string>
+    <string name="ui_compat_update_server">"Попросите владельца обновить сервер до версии с поддержкой защищённого чата."</string>
+    <string name="ui_server_compatibility_unknown">"Версия и совместимость сервера неизвестны"</string>
     <string name="ui_compat_update_app">"Обновите приложение для полноценной работы с сервером."</string>
     <string name="ui_compat_older_app">"Используйте совместимый старый выпуск приложения или попросите владельца обновить сервер."</string>
     <string name="ui_compat_ask_host">"Попросите владельца обновить сервер или уточните поддерживаемую версию приложения."</string>

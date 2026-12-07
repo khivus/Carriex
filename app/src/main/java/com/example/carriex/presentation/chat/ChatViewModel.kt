@@ -243,11 +243,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             handler.post {
                 if (attempt != generation) { candidate.close(); return@post }
                 pendingTransport = null
-                candidate.serverCompatibility?.let { compatibilityByServer[server.fingerprint] = it }
+                val compatibility = candidate.serverCompatibility
+                if (compatibility == null) compatibilityByServer.remove(server.fingerprint)
+                else compatibilityByServer[server.fingerprint] = compatibility
                 connecting = false
                 if (!healthy) {
                     connectionStatus = ServerTransport.ConnectionStatus.DISCONNECTED
-                    error = if(candidate.serverCompatibility?.level == com.example.carriex.transport.ServerCompatibility.Level.INCOMPATIBLE) null
+                    error = if(compatibility?.level == com.example.carriex.transport.ServerCompatibility.Level.INCOMPATIBLE) null
                         else candidate.connectionError ?: "Cannot reach this Carriex server. Check the address, port and connection."
                     candidate.close()
                     changed(); return@post

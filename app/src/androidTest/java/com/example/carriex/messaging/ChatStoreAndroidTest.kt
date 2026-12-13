@@ -12,6 +12,39 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class ChatStoreAndroidTest {
+    @Test fun firstChatReadsCommittedStateWhileStartupWritesPrekeys() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "startup-${UUID.randomUUID()}.db"
+        val executor = java.util.concurrent.Executors.newFixedThreadPool(2)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val writing = java.util.concurrent.CountDownLatch(1)
+        try {
+            ChatStore(context, name).use { db ->
+                val state = db.x3dh("test")
+                state.put("contact-action/peer", "saved")
+                val writer = executor.submit {
+                    db.atomic {
+                        state.remove("contact-action/peer")
+                        writing.countDown()
+                        check(release.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                    }
+                }
+                try {
+                    assertTrue(writing.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                    val read = executor.submit<String?> { state.get("contact-action/peer") }
+                    assertEquals("saved", read.get(2, java.util.concurrent.TimeUnit.SECONDS))
+                } finally {
+                    release.countDown()
+                    writer.get(5, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                assertNull(state.get("contact-action/peer"))
+            }
+        } finally {
+            executor.shutdownNow()
+            context.deleteDatabase(name)
+        }
+    }
+
     @Test fun cachedTerminalGroupRecoversAnInterruptedHistoryDeletion() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val device = com.example.carriex.auth.AndroidDeviceIdentity.load()
@@ -85,6 +118,7 @@ class ChatStoreAndroidTest {
                 store.writableDatabase.execSQL("ALTER TABLE messages_v6 RENAME TO messages")
                 store.writableDatabase.execSQL("CREATE INDEX conversation ON messages(scope,peer,created_at)")
                 store.writableDatabase.execSQL("DROP TABLE read_status")
+                store.writableDatabase.execSQL("DROP TABLE pending_ack")
                 store.writableDatabase.execSQL("DROP TABLE removed_message_ids")
                 store.writableDatabase.version=6
             }

@@ -17,6 +17,11 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** Phone-owned history and outgoing queue. Message bodies are encrypted before SQLite sees them. */
 class ChatStore(context: Context, databaseName: String = "chat-v1.db") : SQLiteOpenHelper(context, databaseName, null, 11) {
+    init {
+        // Chat rendering must be able to read committed state during prekey generation.
+        setWriteAheadLoggingEnabled(true)
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE messages (
             id TEXT NOT NULL, scope TEXT NOT NULL, peer TEXT NOT NULL,
@@ -204,10 +209,11 @@ class ChatStore(context: Context, databaseName: String = "chat-v1.db") : SQLiteO
     }
 
     /** One durable commit for session, prekey consumption, history and ciphertext. */
-    @Synchronized
     fun <T> atomic(action: () -> T): T {
+        // SQLite serializes writers. Holding the helper monitor here would also
+        // block getReadableDatabase() on the UI thread until the writer finishes.
         val database = writableDatabase
-        database.beginTransaction()
+        database.beginTransactionNonExclusive()
         return try { action().also { database.setTransactionSuccessful() } }
         finally { database.endTransaction() }
     }

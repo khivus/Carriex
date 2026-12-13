@@ -56,6 +56,11 @@ import com.example.carriex.localization.AppLanguage
 import com.example.carriex.localization.LocalizedFormat
 import com.example.carriex.R
 import com.example.carriex.auth.ContactQr
+import com.example.carriex.auth.contactShareIntent
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeEncoder
 import com.journeyapps.barcodescanner.ScanContract
@@ -1403,9 +1408,16 @@ class ChatScreen : Fragment() {
             .setView(ScrollView(requireContext()).apply { addView(body) })
             .setPositiveButton(getString(R.string.ui_done), null).setNeutralButton(getString(R.string.ui_copy_id)) { _, _ -> copyId() }
             .setNegativeButton(getString(R.string.ui_share_id)) { _, _ ->
-                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"; putExtra(Intent.EXTRA_TEXT, model.userId)
-                }, getString(R.string.ui_share_carriex_user_id)))
+                val context = requireContext().applicationContext
+                val id = model.userId
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val share = withContext(Dispatchers.IO) {
+                        runCatching { contactShareIntent(context, id, bitmap) }.getOrElse {
+                            Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, id)
+                        }
+                    }
+                    startActivity(Intent.createChooser(share, getString(R.string.ui_share_carriex_user_id)))
+                }
             }.show()
     }
 
